@@ -1,3 +1,4 @@
+import type { Prisma, SellerStatus } from '@prisma/auth';
 import prisma from './prisma.client';
 
 export interface CreateUserData {
@@ -15,15 +16,25 @@ export interface UpdateUserData {
   lastName?: string;
   phone?: string;
   avatarUrl?: string;
+  role?: string;
   sellerStatus?: 'NONE' | 'PENDING' | 'APPROVED' | 'REJECTED';
   isActive?: boolean;
   isVerified?: boolean;
   verificationToken?: string | null;
+  verificationTokenExpires?: Date | null;
   resetPasswordToken?: string | null;
   resetPasswordExpires?: Date | null;
   failedLoginAttempts?: number;
   lockedUntil?: Date | null;
   lastLoginAt?: Date;
+}
+
+export interface ListUsersFilter {
+  page: number;
+  limit: number;
+  search?: string;
+  role?: string;
+  sellerStatus?: SellerStatus;
 }
 
 export class UserRepository {
@@ -40,17 +51,41 @@ export class UserRepository {
     });
   }
 
+  /** `email` must be lowercase. Accounts created before emails were normalized still match. */
   async findByEmail(email: string) {
-    return prisma.user.findUnique({
-      where: { email },
-      include: {
-        roles: {
-          include: {
-            role: true,
-          },
-        },
-      },
+    const exact = await prisma.user.findUnique({ where: { email } });
+    if (exact) return exact;
+    const candidates = await prisma.user.findMany({
+      where: { email: { equals: email, mode: 'insensitive' } },
+      orderBy: { createdAt: 'asc' },
     });
+    // ILIKE treats _ and % as wildcards, so compare again here.
+    return candidates.find((user) => user.email.toLowerCase() === email) ?? null;
+  }
+
+  async list({ page, limit, search, role, sellerStatus }: ListUsersFilter) {
+    const contains = { contains: search, mode: 'insensitive' as const };
+    const where: Prisma.UserWhereInput = {
+      role,
+      sellerStatus,
+      ...(search && {
+        OR: [{ email: contains }, { username: contains }, { firstName: contains }, { lastName: contains }],
+      }),
+    };
+    const [users, total] = await Promise.all([
+      prisma.user.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip: (page - 1) * limit,
+        take: limit,
+      }),
+      prisma.user.count({ where }),
+    ]);
+    return { users, total };
+  }
+
+  async countCreatedSince(since?: Date) {
+    return prisma.user.count({ where: since ? { createdAt: { gte: since } } : undefined });
   }
 
   async findByUsername(username: string) {
@@ -61,7 +96,7 @@ export class UserRepository {
 
   async findByVerificationToken(token: string) {
     return prisma.user.findFirst({
-      where: { verificationToken: token },
+      where: { verificationToken: token, verificationTokenExpires: { gt: new Date() } },
     });
   }
 
@@ -161,15 +196,7 @@ export class UserRepository {
   }
 
   async existsByEmail(email: string): Promise<boolean> {
-    const user = await prisma.user.findUnique({
-      where: {
-        email,  // Use the email parameter
-      },
-      select: {
-        id: true,
-      },
-    });
-    return !!user;
+    return (await this.findByEmail(email)) !== null;
   }
 
   async existsByUsername(username: string): Promise<boolean> {

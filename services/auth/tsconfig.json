@@ -33,7 +33,7 @@
       "@utils/*": ["utils/*"],
       "@routes/*": ["routes/*"],
       "@types/*": ["types/*"],
-      "@prisma/auth": ["../node_modules/.prisma/auth"]
+      "@prisma/auth": ["../node_modules/@prisma/auth"]
     }
   },
   "include": ["src/**/*"],

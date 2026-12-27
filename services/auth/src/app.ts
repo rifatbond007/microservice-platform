@@ -43,7 +43,6 @@ export const createApp = (): Express => {
       },
     })
   );
-  app.use(express.urlencoded({ extended: true }));
 
   // /live = process-up only (LB restart decisions).
   // /ready = deep check; pings Postgres, returns 503 on failure (LB routing).
@@ -58,9 +57,8 @@ export const createApp = (): Express => {
 
   app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 
-  // Gate every /api/v1/auth/* request on a valid inter-service HMAC.
-  // Public endpoints (login/register/refresh/forgot/reset) are allow-listed
-  // inside the middleware.
+  // Gate every /api/v1/auth/* request on a valid inter-service HMAC,
+  // public endpoints included.
   app.use('/api/v1/auth', verifyInterService, routes);
 
   app.use(notFoundHandler);

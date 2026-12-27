@@ -1,7 +1,9 @@
 import { z } from 'zod';
 
+const emailSchema = z.string().trim().toLowerCase().email('Invalid email format').max(255);
+
 export const registerSchema = z.object({
-  email: z.string().email('Invalid email format'),
+  email: emailSchema,
   password: z
     .string()
     .min(8, 'Password must be at least 8 characters')
@@ -15,11 +17,11 @@ export const registerSchema = z.object({
     .regex(/^[a-zA-Z0-9_]+$/, 'Username can only contain letters, numbers, and underscores'),
   firstName: z.string().min(1, 'First name is required').max(100),
   lastName: z.string().min(1, 'Last name is required').max(100),
-  phone: z.string().optional(),
+  phone: z.string().max(20).optional(),
 });
 
 export const loginSchema = z.object({
-  email: z.string().email('Invalid email format'),
+  email: emailSchema,
   password: z.string().min(1, 'Password is required'),
 });
 
@@ -42,7 +44,7 @@ export const changePasswordSchema = z.object({
 });
 
 export const forgotPasswordSchema = z.object({
-  email: z.string().email('Invalid email format'),
+  email: emailSchema,
 });
 
 export const resetPasswordSchema = z.object({

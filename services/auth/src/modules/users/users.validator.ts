@@ -1,12 +1,15 @@
 import { z } from 'zod';
 
 export const updateProfileSchema = z.object({
-  body: z.object({
-    firstName: z.string().min(1).max(100).optional(),
-    lastName: z.string().min(1).max(100).optional(),
-    phone: z.string().optional(),
-    avatarUrl: z.string().url().optional(),
-  }),
+  firstName: z.string().trim().min(1).max(100).optional(),
+  lastName: z.string().trim().min(1).max(100).optional(),
+  phone: z.string().max(20).optional(),
+  avatarUrl: z
+    .string()
+    .url()
+    .max(500)
+    .regex(/^https?:\/\//i, 'Avatar URL must use http or https')
+    .optional(),
 });
 
-export type UpdateProfileInput = z.infer<typeof updateProfileSchema>['body'];
+export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;

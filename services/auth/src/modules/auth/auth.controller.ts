@@ -39,7 +39,7 @@ export class AuthController {
     try {
       const { refreshToken } = req.body;
 
-      const tokens = await authService.refreshToken(refreshToken);
+      const tokens = await authService.refreshToken(refreshToken, req.ip, req.get('user-agent'));
 
       res.status(200).json({
         success: true,

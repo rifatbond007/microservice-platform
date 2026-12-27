@@ -4,7 +4,8 @@ import dotenv from 'dotenv';
 // ts-node-dev process, but preserve NODE_ENV because test runners and process
 // managers use it to describe the current runtime environment.
 const runtimeNodeEnv = process.env.NODE_ENV;
-dotenv.config({ override: true });
+// A stray .env must never override real settings in production.
+dotenv.config({ override: process.env.NODE_ENV !== 'production' });
 if (runtimeNodeEnv) {
   process.env.NODE_ENV = runtimeNodeEnv;
 }
@@ -97,6 +98,11 @@ export const config = {
 
   redis: {
     url: process.env.REDIS_URL || 'redis://localhost:6379',
+  },
+
+  rabbitmq: {
+    url: process.env.RABBITMQ_URL || 'amqp://localhost:5672',
+    exchange: process.env.RABBITMQ_EXCHANGE || 'ecommerce.events',
   },
 
   jwt: {

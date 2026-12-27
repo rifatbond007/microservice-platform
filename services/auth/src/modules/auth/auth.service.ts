@@ -24,6 +24,8 @@ import {
   UnauthorizedError,
 } from '@ecommerce/common';
 import { logger } from '../../lib/logger';
+import { eventBus } from '../../lib/events';
+import { toUserResponse } from '../../utils/user-response';
 import type {
   RegisterInput,
   LoginInput,
@@ -32,9 +34,13 @@ import type {
   AuthTokens,
 } from './auth.types';
 
+const VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
+const normalizeEmail = (email: string) => email.trim().toLowerCase();
+
 export class AuthService {
   async register(input: RegisterInput, ipAddress?: string, userAgent?: string): Promise<AuthResponse> {
-    const { email, password, username, firstName, lastName, phone } = input;
+    const { password, username, firstName, lastName, phone } = input;
+    const email = normalizeEmail(input.email);
 
     try {
       if (await userRepository.existsByEmail(email)) {
@@ -64,8 +70,9 @@ export class AuthService {
 
     const verificationToken = uuidv4();
 
-    const isAdminEmail = email.toLowerCase() === config.admin.email.toLowerCase() && config.admin.email !== '';
-    const role = isAdminEmail ? 'admin' : 'user';
+    // Registration never grants admin: anyone could claim the admin address
+    // first. Admins are promoted with scripts/promote-admin.
+    const role = 'user';
 
     let user: any;
     try {
@@ -80,16 +87,22 @@ export class AuthService {
       });
     } catch (error) {
       if (error instanceof AppError) throw error;
+      if ((error as { code?: string })?.code === 'P2002') {
+        throw new ConflictError('Email or username already taken');
+      }
       logger.error('Failed to create user', { error, email });
       throw new AppError(500, 'DATABASE_ERROR', 'Failed to create user account');
     }
 
     try {
       if (config.nodeEnv === 'development') {
-        await userRepository.update(user.id, { verificationToken: null, isVerified: true });
+        await userRepository.update(user.id, { verificationToken: null, verificationTokenExpires: null, isVerified: true });
         user.isVerified = true;
       } else {
-        await userRepository.update(user.id, { verificationToken });
+        await userRepository.update(user.id, {
+          verificationToken,
+          verificationTokenExpires: new Date(Date.now() + VERIFICATION_TTL_MS),
+        });
 
         try {
           await sendVerificationEmail({
@@ -110,14 +123,21 @@ export class AuthService {
 
     logger.info('User registered', { userId: user.id, email: user.email, role });
 
+    eventBus.publish('user.registered', {
+      userId: user.id,
+      email: user.email,
+      username: user.username,
+    });
+
     return {
-      user: this.formatUserResponse(user, [role]),
+      user: toUserResponse(user),
       tokens,
     };
   }
 
   async login(input: LoginInput, ipAddress?: string, userAgent?: string): Promise<AuthResponse> {
-    const { email, password } = input;
+    const { password } = input;
+    const email = normalizeEmail(input.email);
 
     const user = await userRepository.findByEmail(email);
 
@@ -131,14 +151,6 @@ export class AuthService {
       throw new UnauthorizedError('Invalid email or password');
     }
 
-    if (!user.isActive) {
-      throw new UnauthorizedError('Account is disabled');
-    }
-
-    if (!user.isVerified && config.nodeEnv !== 'development') {
-      throw new UnauthorizedError('Please verify your email before logging in');
-    }
-
     if (user.lockedUntil && user.lockedUntil > new Date()) {
       throw new UnauthorizedError('Account is locked. Please try again later.');
     }
@@ -146,14 +158,21 @@ export class AuthService {
     const isPasswordValid = await bcrypt.compare(password, user.passwordHash);
 
     if (!isPasswordValid) {
-      const failedAttempts = user.failedLoginAttempts + 1;
+      // An expired lock starts a fresh count, otherwise one more typo would
+      // lock the account again straight away.
+      const lockExpired = Boolean(user.lockedUntil);
+      const failedAttempts = lockExpired ? 1 : user.failedLoginAttempts + 1;
       let lockUntil: Date | undefined;
 
       if (failedAttempts >= config.security.maxFailedLoginAttempts) {
         lockUntil = new Date(Date.now() + config.security.lockoutDurationMinutes * 60 * 1000);
       }
 
-      await userRepository.incrementFailedLoginAttempts(user.id, lockUntil);
+      if (lockExpired) {
+        await userRepository.update(user.id, { failedLoginAttempts: 1, lockedUntil: null });
+      } else {
+        await userRepository.incrementFailedLoginAttempts(user.id, lockUntil);
+      }
 
       await loginAttemptRepository.create({
         email,
@@ -169,6 +188,15 @@ export class AuthService {
       throw new UnauthorizedError('Invalid email or password');
     }
 
+    // Account state is only revealed to someone who knows the password.
+    if (!user.isActive) {
+      throw new UnauthorizedError('Account is disabled');
+    }
+
+    if (!user.isVerified && config.nodeEnv !== 'development') {
+      throw new UnauthorizedError('Please verify your email before logging in');
+    }
+
     await userRepository.resetFailedLoginAttempts(user.id);
 
     await loginAttemptRepository.create({
@@ -178,24 +206,23 @@ export class AuthService {
       userAgent,
     });
 
-    const roles = [user.role || 'user'];
-    const tokens = await this.generateTokens(user.id, user.email, roles[0] || 'user', ipAddress, userAgent);
+    const tokens = await this.generateTokens(user.id, user.email, user.role || 'user', ipAddress, userAgent);
 
     logger.info('User logged in', { userId: user.id, email: user.email });
 
     return {
-      user: this.formatUserResponse(user, roles),
+      user: toUserResponse(user),
       tokens,
     };
   }
 
-  async refreshToken(refreshToken: string): Promise<AuthTokens> {
+  async refreshToken(refreshToken: string, ipAddress?: string, userAgent?: string): Promise<AuthTokens> {
     const decoded = verifyRefreshToken(refreshToken);
     const tokenHash = await hashToken(refreshToken);
 
-    const session = await sessionRepository.findByTokenHash(tokenHash);
-
-    if (!session || session.expiresAt < new Date()) {
+    // Single use: only one caller can consume the session, so a replayed
+    // token is rejected even when both requests arrive together.
+    if (!(await sessionRepository.consume(tokenHash, decoded.userId))) {
       throw new UnauthorizedError('Invalid or expired refresh token');
     }
 
@@ -205,15 +232,13 @@ export class AuthService {
       throw new UnauthorizedError('User not found or inactive');
     }
 
-    const roles = [user.role || 'user'];
-
-    return this.generateTokens(user.id, user.email, roles[0] || 'user');
+    return this.generateTokens(user.id, user.email, user.role || 'user', ipAddress, userAgent);
   }
 
   async logout(userId: string, refreshToken?: string): Promise<void> {
     if (refreshToken) {
       const tokenHash = await hashToken(refreshToken);
-      await sessionRepository.deleteByTokenHash(tokenHash);
+      await sessionRepository.deleteByTokenHash(tokenHash, userId);
     } else {
       await sessionRepository.deleteByUserId(userId);
     }
@@ -246,21 +271,22 @@ export class AuthService {
     const user = await userRepository.findByVerificationToken(token);
 
     if (!user) {
-      throw new UnauthorizedError('Invalid verification token');
+      throw new UnauthorizedError('Invalid or expired verification token');
     }
 
     await userRepository.update(user.id, {
       isVerified: true,
       verificationToken: null,
+      verificationTokenExpires: null,
     });
 
     logger.info('Email verified', { userId: user.id });
   }
 
   async forgotPassword(email: string): Promise<void> {
-    const user = await userRepository.findByEmail(email);
+    const user = await userRepository.findByEmail(normalizeEmail(email));
 
-    if (user) {
+    if (user && user.isActive) {
       const resetToken = uuidv4();
       const resetExpires = new Date(Date.now() + 60 * 60 * 1000);
 
@@ -288,6 +314,15 @@ export class AuthService {
 
     const passwordHash = await bcrypt.hash(password, config.bcrypt.saltRounds);
     await userRepository.updatePassword(user.id, passwordHash);
+    if (!user.isVerified) {
+      // The reset link was delivered to this address, which proves ownership.
+      // It is also the way back in once a verification link has expired.
+      await userRepository.update(user.id, {
+        isVerified: true,
+        verificationToken: null,
+        verificationTokenExpires: null,
+      });
+    }
 
     await sessionRepository.deleteByUserId(user.id);
 
@@ -297,12 +332,13 @@ export class AuthService {
   async getUserById(userId: string): Promise<UserResponse> {
     const user = await userRepository.findById(userId);
 
-    if (!user) {
-      throw new NotFoundError('User');
+    // Every other service resolves callers here, so a disabled account or a
+    // changed role takes effect without waiting for the token to expire.
+    if (!user || !user.isActive) {
+      throw new UnauthorizedError('Account not found or disabled');
     }
 
-    const roles = [user.role || 'user'];
-    return this.formatUserResponse(user, roles);
+    return toUserResponse(user);
   }
 
   private async generateTokens(
@@ -332,13 +368,6 @@ export class AuthService {
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 
     try {
-      // JWT iat is per-second, so a quick register-then-login pair can collide on token_hash.
-      // Delete any existing session with this hash first — it's the same logical session
-      // (e.g., a register creating a session, then an immediate login superseding it).
-      await sessionRepository.deleteByTokenHash(tokenHash).catch(() => {
-        /* no-op if no row matched */
-      });
-
       await sessionRepository.create({
         userId,
         tokenHash,
@@ -395,27 +424,12 @@ export class AuthService {
     const user = await userRepository.findById(userId);
     if (!user) throw new NotFoundError('User');
 
+    if (user.sellerStatus !== 'PENDING') {
+      throw new ConflictError('No pending seller request found');
+    }
+
     await userRepository.updateSellerStatus(userId, 'REJECTED');
     logger.info('Seller request rejected', { userId });
-  }
-
-  private formatUserResponse(user: any, roles: string[]): UserResponse {
-    return {
-      id: user.id,
-      email: user.email,
-      username: user.username,
-      firstName: user.firstName,
-      lastName: user.lastName,
-      phone: user.phone,
-      avatarUrl: user.avatarUrl,
-      role: user.role || 'user',
-      sellerStatus: user.sellerStatus || 'NONE',
-      isActive: user.isActive,
-      isVerified: user.isVerified,
-      roles,
-      createdAt: user.createdAt,
-      updatedAt: user.updatedAt,
-    };
   }
 }
 

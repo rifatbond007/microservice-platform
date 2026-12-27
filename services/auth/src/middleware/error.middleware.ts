@@ -44,7 +44,8 @@ export const errorHandler = (
       success: false,
       error: {
         code: appError.errorCode,
-        message: appError.message,
+        // A generic database error carries the raw driver text.
+        message: appError.statusCode === 500 ? 'An unexpected error occurred' : appError.message,
       },
     });
   }
