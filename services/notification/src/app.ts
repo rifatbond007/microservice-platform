@@ -1,6 +1,7 @@
 import express, { Express } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
+import { config } from './config';
 import routes from './routes';
 import { errorHandler, notFoundHandler, verifyInterService } from './middleware';
 import swaggerUi from 'swagger-ui-express';
@@ -14,7 +15,7 @@ export const createApp = (): Express => {
   app.set('trust proxy', 1);
   app.use(helmet());
   app.use(cors({
-    origin: process.env.FRONTEND_URL || '*',
+    origin: config.frontend.url,
     credentials: true,
   }));
   // Capture raw body bytes for inter-service HMAC verification.
@@ -26,7 +27,6 @@ export const createApp = (): Express => {
       },
     })
   );
-  app.use(express.urlencoded({ extended: true }));
 
   // /live = process-up only (LB restart decisions).
   // /ready = deep check; pings Postgres, returns 503 on failure (LB routing).

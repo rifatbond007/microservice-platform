@@ -1,183 +1,143 @@
-import nodemailer from 'nodemailer';
+import nodemailer, { type Transporter } from 'nodemailer';
 import { config } from '../config';
 import { logger } from '../lib/logger';
 
-const transporter = nodemailer.createTransport({
-  host: config.email.host,
-  port: config.email.port,
-  secure: config.email.secure,
-  auth: {
-    user: config.email.user,
-    pass: config.email.pass,
-  },
-});
-
 export interface SendEmailParams {
   to: string;
-  toName?: string;
   subject: string;
   html: string;
-  text?: string;
 }
 
-export async function sendEmail({ to, toName, subject, html, text }: SendEmailParams): Promise<void> {
+let transporter: Transporter | null = null;
+
+const getTransporter = (): Transporter => {
+  const { host, port, secure, user, pass } = config.email;
+  transporter ??= nodemailer.createTransport({
+    host,
+    port,
+    secure,
+    auth: user ? { user, pass } : undefined,
+  });
+  return transporter;
+};
+
+/**
+ * Sends best effort: the in-app notification is the record, so a mail failure
+ * is logged and not thrown. Without EMAIL_HOST nothing is sent.
+ */
+export async function sendEmail({ to, subject, html }: SendEmailParams): Promise<boolean> {
+  if (!config.email.host) {
+    logger.debug('EMAIL_HOST is not set, skipping email', { subject });
+    return false;
+  }
   try {
-    await transporter.sendMail({
-      from: `"${config.serviceName}" <${config.email.from}>`,
-      to: toName ? `"${toName}" <${to}>` : to,
+    await getTransporter().sendMail({
+      from: `"E-Commerce" <${config.email.from}>`,
+      to,
       subject,
       html,
-      text,
     });
-    logger.info(`Email sent to ${to}`, { subject });
+    logger.info('Email sent', { subject });
+    return true;
   } catch (error) {
-    logger.error(`Failed to send email to ${to}`, { error, subject });
-    throw error;
+    logger.error('Failed to send email', { error: error instanceof Error ? error.message : String(error), subject });
+    return false;
   }
 }
 
-export function buildOrderConfirmationHtml(order: { orderNumber: string; total: number; items: Array<{ name: string; quantity: number; totalPrice: number }> }): string {
-  const itemsHtml = order.items.map((item) => `
-    <tr>
-      <td style="padding: 8px; border-bottom: 1px solid #eee;">${item.name}</td>
-      <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: center;">${item.quantity}</td>
-      <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: right;">$${Number(item.totalPrice).toFixed(2)}</td>
-    </tr>
-  `).join('');
+const ESCAPES: Record<string, string> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;',
+};
 
-  return `
-    <!DOCTYPE html>
-    <html>
-    <head>
-      <style>
-        body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
-        .container { max-width: 600px; margin: 0 auto; padding: 20px; }
-        .header { background: #4F46E5; color: white; padding: 20px; text-align: center; border-radius: 8px 8px 0 0; }
-        .content { padding: 20px; border: 1px solid #e5e7eb; border-top: none; }
-        table { width: 100%; border-collapse: collapse; }
-        th { padding: 8px; border-bottom: 2px solid #333; text-align: left; }
-        .total { font-size: 18px; font-weight: bold; text-align: right; margin-top: 16px; }
-        .footer { margin-top: 20px; font-size: 12px; color: #666; text-align: center; }
-      </style>
-    </head>
-    <body>
-      <div class="container">
-        <div class="header">
-          <h1>Order Confirmed!</h1>
-        </div>
-        <div class="content">
-          <p>Thank you for your order!</p>
-          <p><strong>Order Number:</strong> ${order.orderNumber}</p>
-          <table>
-            <thead>
-              <tr><th>Item</th><th>Qty</th><th>Price</th></tr>
-            </thead>
-            <tbody>${itemsHtml}</tbody>
-          </table>
-          <div class="total">Total: $${Number(order.total).toFixed(2)}</div>
-        </div>
-        <div class="footer">
-          <p>If you have any questions, please contact our support team.</p>
-        </div>
-      </div>
-    </body>
-    </html>
-  `;
+/** Product names, usernames and order fields are user input; escape all of them. */
+export const escapeHtml = (value: unknown): string =>
+  String(value ?? '').replace(/[&<>"']/g, (char) => ESCAPES[char]);
+
+export const formatMoney = (amount: unknown, currency = 'USD'): string => {
+  try {
+    return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(Number(amount));
+  } catch {
+    // Not an ISO 4217 code.
+    return `${currency} ${Number(amount).toFixed(2)}`;
+  }
+};
+
+const link = (path: string): string => `${config.frontend.url.replace(/\/+$/, '')}${path}`;
+
+const button = (href: string, label: string): string =>
+  `<p style="text-align: center; margin: 24px 0;"><a href="${escapeHtml(href)}" style="background: #4F46E5; color: white; padding: 10px 20px; border-radius: 6px; text-decoration: none;">${label}</a></p>`;
+
+/** `content` is trusted markup; callers escape every value they put into it. */
+const layout = (heading: string, content: string, footer: string): string => `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <style>
+    body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
+    .container { max-width: 600px; margin: 0 auto; padding: 20px; }
+    .header { background: #4F46E5; color: white; padding: 20px; text-align: center; border-radius: 8px 8px 0 0; }
+    .content { padding: 20px; border: 1px solid #e5e7eb; border-top: none; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 8px; border-bottom: 1px solid #eee; text-align: left; }
+    .total { font-size: 18px; font-weight: bold; text-align: right; margin-top: 16px; }
+    .footer { margin-top: 20px; font-size: 12px; color: #666; text-align: center; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header"><h1>${heading}</h1></div>
+    <div class="content">${content}</div>
+    <div class="footer"><p>${footer}</p></div>
+  </div>
+</body>
+</html>`;
+
+export interface OrderConfirmation {
+  id: string;
+  orderNumber: string;
+  total: number;
+  currency?: string;
+  items: Array<{ name: string; quantity: number; totalPrice: number }>;
 }
 
-export function buildPaymentReceiptHtml(payment: { transactionId: string; amount: number; currency: string }): string {
-  return `
-    <!DOCTYPE html>
-    <html>
-    <head>
-      <style>
-        body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
-        .container { max-width: 600px; margin: 0 auto; padding: 20px; }
-        .header { background: #059669; color: white; padding: 20px; text-align: center; border-radius: 8px 8px 0 0; }
-        .content { padding: 20px; border: 1px solid #e5e7eb; border-top: none; }
-        .amount { font-size: 24px; font-weight: bold; text-align: center; margin: 20px 0; color: #059669; }
-        .footer { margin-top: 20px; font-size: 12px; color: #666; text-align: center; }
-      </style>
-    </head>
-    <body>
-      <div class="container">
-        <div class="header">
-          <h1>Payment Receipt</h1>
-        </div>
-        <div class="content">
-          <p>Your payment has been processed successfully.</p>
-          <p><strong>Transaction ID:</strong> ${payment.transactionId}</p>
-          <div class="amount">${payment.currency} ${Number(payment.amount).toFixed(2)}</div>
-        </div>
-        <div class="footer">
-          <p>Thank you for your business!</p>
-        </div>
-      </div>
-    </body>
-    </html>
-  `;
+export function buildOrderConfirmationHtml(order: OrderConfirmation): string {
+  const rows = order.items
+    .map(
+      (item) =>
+        `<tr><td>${escapeHtml(item.name)}</td><td>${escapeHtml(item.quantity)}</td><td>${escapeHtml(formatMoney(item.totalPrice, order.currency))}</td></tr>`
+    )
+    .join('');
+  return layout(
+    'Order received',
+    `<p>Thank you for your order!</p>
+    <p><strong>Order number:</strong> ${escapeHtml(order.orderNumber)}</p>
+    <table><thead><tr><th>Item</th><th>Qty</th><th>Price</th></tr></thead><tbody>${rows}</tbody></table>
+    <div class="total">Total: ${escapeHtml(formatMoney(order.total, order.currency))}</div>
+    ${button(link(`/orders/${encodeURIComponent(order.id)}`), 'View your order')}`,
+    'If you have any questions, please contact our support team.'
+  );
+}
+
+export function buildOrderStatusHtml(order: { id: string; orderNumber: string; status: string }): string {
+  return layout(
+    'Order update',
+    `<p>Your order <strong>${escapeHtml(order.orderNumber)}</strong> has been updated.</p>
+    <p>Status: <strong>${escapeHtml(order.status.toUpperCase())}</strong></p>
+    ${button(link(`/orders/${encodeURIComponent(order.id)}`), 'Track your order')}`,
+    'You can change which emails you receive in your account settings.'
+  );
 }
 
 export function buildWelcomeEmailHtml(username: string): string {
-  return `
-    <!DOCTYPE html>
-    <html>
-    <head>
-      <style>
-        body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
-        .container { max-width: 600px; margin: 0 auto; padding: 20px; }
-        .header { background: #4F46E5; color: white; padding: 20px; text-align: center; border-radius: 8px 8px 0 0; }
-        .content { padding: 20px; border: 1px solid #e5e7eb; border-top: none; }
-        .footer { margin-top: 20px; font-size: 12px; color: #666; text-align: center; }
-      </style>
-    </head>
-    <body>
-      <div class="container">
-        <div class="header">
-          <h1>Welcome to E-Commerce!</h1>
-        </div>
-        <div class="content">
-          <p>Hi ${username},</p>
-          <p>Thank you for creating an account! We're excited to have you on board.</p>
-          <p>Start exploring our products and enjoy a seamless shopping experience.</p>
-        </div>
-        <div class="footer">
-          <p>If you didn't create this account, please ignore this email.</p>
-        </div>
-      </div>
-    </body>
-    </html>
-  `;
-}
-
-export function buildOrderStatusHtml(order: { orderNumber: string; status: string }): string {
-  return `
-    <!DOCTYPE html>
-    <html>
-    <head>
-      <style>
-        body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
-        .container { max-width: 600px; margin: 0 auto; padding: 20px; }
-        .header { background: #2563EB; color: white; padding: 20px; text-align: center; border-radius: 8px 8px 0 0; }
-        .content { padding: 20px; border: 1px solid #e5e7eb; border-top: none; }
-        .status { font-size: 18px; text-align: center; margin: 20px 0; padding: 12px; background: #DBEAFE; border-radius: 6px; }
-        .footer { margin-top: 20px; font-size: 12px; color: #666; text-align: center; }
-      </style>
-    </head>
-    <body>
-      <div class="container">
-        <div class="header">
-          <h1>Order Update</h1>
-        </div>
-        <div class="content">
-          <p>Your order <strong>${order.orderNumber}</strong> has been updated.</p>
-          <div class="status">Status: <strong>${order.status.toUpperCase()}</strong></div>
-        </div>
-        <div class="footer">
-          <p>Track your order in your account dashboard.</p>
-        </div>
-      </div>
-    </body>
-    </html>
-  `;
+  return layout(
+    'Welcome to E-Commerce!',
+    `<p>Hi ${escapeHtml(username)},</p>
+    <p>Thank you for creating an account! We're excited to have you on board.</p>
+    ${button(link('/products'), 'Start shopping')}`,
+    "If you didn't create this account, please ignore this email."
+  );
 }

@@ -3,7 +3,8 @@ import dotenv from 'dotenv';
 // Force .env to override anything in process.env. Same fix as the gateway,
 // auth, and the rest of the services — see PUKU.md "ts-node-dev env-collision
 // gotcha".
-dotenv.config({ override: true });
+// A stray .env must never override real settings in production.
+dotenv.config({ override: process.env.NODE_ENV !== 'production' });
 
 
 // Fail-fast: refuse to boot in production without a real JWT_SECRET.
@@ -75,6 +76,7 @@ export const config = {
 
   rabbitmq: {
     url: process.env.RABBITMQ_URL || 'amqp://localhost:5672',
+    exchange: process.env.RABBITMQ_EXCHANGE || 'ecommerce.events',
   },
 
   jwt: {
@@ -86,7 +88,8 @@ export const config = {
   },
 
   email: {
-    host: process.env.EMAIL_HOST || 'smtp.gmail.com',
+    // Empty means no email is sent; notifications are still stored.
+    host: process.env.EMAIL_HOST || '',
     port: parseInt(process.env.EMAIL_PORT || '587', 10),
     secure: process.env.EMAIL_SECURE === 'true',
     user: process.env.EMAIL_USER || '',
@@ -94,13 +97,8 @@ export const config = {
     from: process.env.EMAIL_FROM || 'noreply@ecommerce.local',
   },
 
-  app: {
-    url: process.env.APP_URL || 'http://localhost:3000',
-  },
-
-  rateLimit: {
-    windowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS || '900000', 10),
-    maxRequests: parseInt(process.env.RATE_LIMIT_MAX_REQUESTS || '100', 10),
+  frontend: {
+    url: process.env.FRONTEND_URL || 'http://localhost:5173',
   },
 
   interService: {

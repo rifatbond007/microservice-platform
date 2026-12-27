@@ -1,23 +1,15 @@
 import { Response, NextFunction } from 'express';
 import { notificationsService } from './notifications.service';
 import { AuthenticatedRequest } from '../../middleware';
+import type { NotificationQuery } from './notifications.validator';
 
 export class NotificationsController {
   async getNotifications(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
       const userId = req.user!.userId;
-      const limit = parseInt(req.query.limit as string) || 20;
-      const offset = parseInt(req.query.offset as string) || 0;
-      const unreadOnly = req.query.unreadOnly === 'true';
-
-      const result = await notificationsService.getNotifications(userId, limit, offset, unreadOnly);
-
-      res.status(200).json({
-        success: true,
-        data: result.notifications,
-        pagination: { total: result.total, limit, offset },
-        meta: { unread: result.unread },
-      });
+      const query = req.query as unknown as NotificationQuery;
+      const data = await notificationsService.getNotifications(userId, query);
+      res.status(200).json({ success: true, data });
     } catch (error) {
       next(error);
     }

@@ -13,7 +13,7 @@
     "moduleResolution": "node",
     "paths": {
       "@prisma/notification": [
-        "../node_modules/.prisma/notification"
+        "../node_modules/@prisma/notification"
       ]
     }
   },

@@ -6,12 +6,12 @@ export class NotificationRepository {
     return prisma.notification.findUnique({ where: { id } });
   }
 
-  async findByUserId(userId: string, limit = 20, offset = 0) {
+  async findByUserId(userId: string, options: { limit: number; offset: number; unreadOnly: boolean }) {
     return prisma.notification.findMany({
-      where: { userId },
-      orderBy: { createdAt: 'desc' },
-      take: limit,
-      skip: offset,
+      where: { userId, ...(options.unreadOnly ? { readAt: null } : {}) },
+      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+      take: options.limit,
+      skip: options.offset,
     });
   }
 
@@ -20,16 +20,7 @@ export class NotificationRepository {
   }
 
   async countUnreadByUserId(userId: string) {
-    return prisma.notification.count({
-      where: { userId, readAt: null },
-    });
-  }
-
-  async findUnreadByUserId(userId: string) {
-    return prisma.notification.findMany({
-      where: { userId, readAt: null },
-      orderBy: { createdAt: 'desc' },
-    });
+    return prisma.notification.count({ where: { userId, readAt: null } });
   }
 
   async create(data: Prisma.NotificationCreateInput) {

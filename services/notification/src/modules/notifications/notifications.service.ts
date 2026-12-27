@@ -1,7 +1,8 @@
 import { notificationRepository } from '../../repositories';
 import { NotFoundError } from '@ecommerce/common';
 import { logger } from '../../lib/logger';
-import type { NotificationResponse, CreateNotificationInput } from './notifications.types';
+import type { NotificationQuery } from './notifications.validator';
+import type { NotificationPage, NotificationResponse, CreateNotificationInput } from './notifications.types';
 
 function toResponse(notification: any): NotificationResponse {
   return {
@@ -20,16 +21,21 @@ function toResponse(notification: any): NotificationResponse {
 }
 
 export class NotificationsService {
-  async getNotifications(userId: string, limit = 20, offset = 0, unreadOnly = false): Promise<{ notifications: NotificationResponse[]; total: number; unread: number }> {
-    const [notifications, total, unread] = await Promise.all([
-      unreadOnly
-        ? notificationRepository.findUnreadByUserId(userId)
-        : notificationRepository.findByUserId(userId, limit, offset),
+  async getNotifications(
+    userId: string,
+    { limit, offset, unreadOnly }: NotificationQuery
+  ): Promise<NotificationPage> {
+    const [notifications, all, unreadCount] = await Promise.all([
+      notificationRepository.findByUserId(userId, { limit, offset, unreadOnly }),
       notificationRepository.countByUserId(userId),
       notificationRepository.countUnreadByUserId(userId),
     ]);
 
-    return { notifications: notifications.map(toResponse), total, unread };
+    return {
+      notifications: notifications.map(toResponse),
+      pagination: { total: unreadOnly ? unreadCount : all, limit, offset },
+      unreadCount,
+    };
   }
 
   async markAsRead(userId: string, notificationId: string): Promise<NotificationResponse> {
@@ -37,6 +43,8 @@ export class NotificationsService {
     if (!notification || notification.userId !== userId) {
       throw new NotFoundError('Notification');
     }
+
+    if (notification.readAt) return toResponse(notification);
 
     const updated = await notificationRepository.markAsRead(notificationId);
     return toResponse(updated);
@@ -71,7 +79,7 @@ export class NotificationsService {
       sentAt: new Date(),
     });
 
-    logger.info(`Notification created: ${input.type} for user ${input.userId}`);
+    logger.info(`Notification created: ${input.type}`, { notificationId: notification.id });
     return toResponse(notification);
   }
 }
