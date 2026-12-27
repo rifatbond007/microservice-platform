@@ -1,113 +1,43 @@
 import { Response, NextFunction } from 'express';
 import { ordersService } from './orders.service';
-import type { AuthenticatedRequest, CreateOrderInput, UpdateOrderStatusInput, CreateReturnInput } from './orders.types';
+import type { AuthenticatedRequest } from './orders.types';
 
-export class OrdersController {
-  async getOrders(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+/** Runs a handler and answers with the success envelope. Inputs are already validated. */
+const respond =
+  (status: number, handler: (req: AuthenticatedRequest) => unknown) =>
+  async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      const userId = req.user!.userId;
-      const limit = parseInt(req.query.limit as string) || 10;
-      const offset = parseInt(req.query.offset as string) || 0;
-
-      const { orders, total } = await ordersService.getOrdersByUserId(userId, limit, offset);
-
-      res.status(200).json({
-        success: true,
-        data: {
-          orders,
-          pagination: {
-            total,
-            limit,
-            offset,
-          },
-        },
-      });
+      res.status(status).json({ success: true, data: await handler(req) });
     } catch (error) {
       next(error);
     }
-  }
+  };
 
-  async getOrderById(req: AuthenticatedRequest, res: Response, next: NextFunction) {
-    try {
-      const userId = req.user!.userId;
-      const { id } = req.params;
+const page = (req: AuthenticatedRequest) =>
+  req.query as unknown as { limit: number; offset: number; status?: any; search?: string };
 
-      const order = await ordersService.getOrderById(id, userId);
+export const ordersController = {
+  getConfig: respond(200, () => ordersService.getConfig()),
+  getOrders: respond(200, (req) => {
+    const { limit, offset, status } = page(req);
+    return ordersService.getOrdersByUserId(req.user!.userId, limit, offset, status);
+  }),
+  getSellerOrders: respond(200, (req) => {
+    const { limit, offset } = page(req);
+    return ordersService.getSellerOrders(req.user!.userId, limit, offset);
+  }),
+  getSellerStats: respond(200, (req) => ordersService.getSellerStats(req.user!.userId)),
+  getOrderById: respond(200, (req) => ordersService.getOrderById(req.params.id, req.user!.userId)),
+  getOrderByNumber: respond(200, (req) => ordersService.getOrderByNumber(req.params.orderNumber, req.user!.userId)),
+  createOrder: respond(201, (req) => ordersService.createOrder(req.user!, req.body)),
+  updateOrderStatus: respond(200, (req) => ordersService.updateOrderStatus(req.params.id, req.user!.userId, req.body)),
+  cancelOrder: respond(200, (req) => ordersService.cancelOrder(req.params.id, req.user!.userId)),
+  createReturn: respond(201, (req) => ordersService.createReturn(req.params.id, req.user!.userId, req.body)),
 
-      res.status(200).json({
-        success: true,
-        data: order,
-      });
-    } catch (error) {
-      next(error);
-    }
-  }
-
-  async getOrderByNumber(req: AuthenticatedRequest, res: Response, next: NextFunction) {
-    try {
-      const userId = req.user!.userId;
-      const { orderNumber } = req.params;
-
-      const order = await ordersService.getOrderByNumber(orderNumber, userId);
-
-      res.status(200).json({
-        success: true,
-        data: order,
-      });
-    } catch (error) {
-      next(error);
-    }
-  }
-
-  async createOrder(req: AuthenticatedRequest, res: Response, next: NextFunction) {
-    try {
-      const userId = req.user!.userId;
-      const input: CreateOrderInput = req.body;
-
-      const order = await ordersService.createOrder(userId, input);
-
-      res.status(201).json({
-        success: true,
-        data: order,
-      });
-    } catch (error) {
-      next(error);
-    }
-  }
-
-  async updateOrderStatus(req: AuthenticatedRequest, res: Response, next: NextFunction) {
-    try {
-      const userId = req.user!.userId;
-      const { id } = req.params;
-      const input: UpdateOrderStatusInput = req.body;
-
-      const order = await ordersService.updateOrderStatus(id, userId, input);
-
-      res.status(200).json({
-        success: true,
-        data: order,
-      });
-    } catch (error) {
-      next(error);
-    }
-  }
-
-  async createReturn(req: AuthenticatedRequest, res: Response, next: NextFunction) {
-    try {
-      const userId = req.user!.userId;
-      const { id } = req.params;
-      const input: CreateReturnInput = req.body;
-
-      const returnRecord = await ordersService.createReturn(id, userId, input);
-
-      res.status(201).json({
-        success: true,
-        data: returnRecord,
-      });
-    } catch (error) {
-      next(error);
-    }
-  }
-}
-
-export const ordersController = new OrdersController();
+  getAdminOrders: respond(200, (req) => {
+    const { limit, offset, status, search } = page(req);
+    return ordersService.getAdminOrders({ status, search }, limit, offset);
+  }),
+  getAdminOrder: respond(200, (req) => ordersService.getAdminOrder(req.params.id)),
+  cancelOrderAsAdmin: respond(200, (req) => ordersService.cancelOrderAsAdmin(req.params.id, req.user!.userId)),
+};

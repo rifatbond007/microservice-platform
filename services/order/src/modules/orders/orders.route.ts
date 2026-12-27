@@ -6,11 +6,86 @@ import {
   createOrderSchema, 
   updateOrderStatusSchema, 
   orderIdSchema,
+  orderNumberSchema,
   createReturnSchema,
-  orderQuerySchema
+  orderQuerySchema,
+  sellerQuerySchema,
 } from './orders.validator';
 
 const router = Router();
+
+// Literal paths come before /:id.
+/**
+ * @swagger
+ * /orders/config:
+ *   get:
+ *     tags: [Orders]
+ *     summary: Tax rate and shipping prices used at checkout
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Success
+ */
+router.get('/config', ordersController.getConfig);
+
+/**
+ * @swagger
+ * /orders/seller:
+ *   get:
+ *     tags: [Orders]
+ *     summary: Orders containing the caller's products (only those lines)
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *       - in: query
+ *         name: offset
+ *         schema:
+ *           type: integer
+ *     responses:
+ *       200:
+ *         description: Success
+ */
+router.get('/seller', authenticate, validateQuery(sellerQuerySchema), ordersController.getSellerOrders);
+
+/**
+ * @swagger
+ * /orders/seller/stats:
+ *   get:
+ *     tags: [Orders]
+ *     summary: Totals for the caller's products
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Success
+ */
+router.get('/seller/stats', authenticate, ordersController.getSellerStats);
+
+/**
+ * @swagger
+ * /orders/{id}/cancel:
+ *   post:
+ *     tags: [Orders]
+ *     summary: Cancel an own pending or confirmed order
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *     responses:
+ *       200:
+ *         description: Success
+ */
+router.post('/:id/cancel', authenticate, validateParams(orderIdSchema), ordersController.cancelOrder);
 
 /**
  * @swagger
@@ -85,7 +160,7 @@ router.get('/:id', authenticate, validateParams(orderIdSchema), ordersController
  *       404:
  *         description: Order not found
  */
-router.get('/number/:orderNumber', authenticate, ordersController.getOrderByNumber);
+router.get('/number/:orderNumber', authenticate, validateParams(orderNumberSchema), ordersController.getOrderByNumber);
 
 /**
  * @swagger

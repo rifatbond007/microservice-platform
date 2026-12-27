@@ -38,5 +38,5 @@ export const swaggerSpec = swaggerJsdoc({
     },
     security: [{ bearerAuth: [] }],
   },
-  apis: ['./src/modules/**/*.ts', './src/routes/*.ts'],
+  apis: ['./src/modules/**/*.ts', './src/routes/*.ts', './dist/modules/**/*.js', './dist/routes/*.js'],
 });
