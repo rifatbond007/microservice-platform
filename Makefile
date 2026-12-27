@@ -1,5 +1,6 @@
-SERVICES := gateway auth product cart order payment
+SERVICES := gateway auth user product cart order payment notification search admin
 INFRA_DIR := infra
+COMPOSE_APPS := docker compose -f docker-compose.yml -f docker-compose.apps.yml
 FRONTEND_DIR := frontend
 SHELL   := /bin/bash
 .DEFAULT_GOAL := help
@@ -7,7 +8,7 @@ SHELL   := /bin/bash
 .PHONY: help infra-up infra-down infra-status dev dev-all dev-% \
         test test-% api-test lint lint-% build build-% install-% stop clean \
         setup setup-% docker-build-all docker-build-% \
-        docker-build-frontend docker-up docker-down
+        docker-build-frontend docker-build-migrate docker-up docker-down
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | \
@@ -45,25 +46,28 @@ dev-%: ## Start one service (e.g., make dev-auth, make dev-frontend)
 
 # ── Setup & Install ──────────────────────────────────────────────
 
-setup: ## Install deps, generate Prisma, push DB schemas for all services
-	@for svc in $(SERVICES); do \
-		$(MAKE) setup-$$svc || exit 1; \
-	done
+setup: ## Install deps, generate Prisma clients, push DB schemas for all services
+	npm install
+	@for svc in $(SERVICES); do $(MAKE) --no-print-directory db-$$svc || exit 1; done
+
+db-%: ## Create .env if missing and push one service's schema
+	$(eval _svc := $(subst db-,,$@))
+	@if [ ! -f services/$(_svc)/.env ] && [ -f services/$(_svc)/.env.example ]; then \
+		cp services/$(_svc)/.env.example services/$(_svc)/.env; \
+		echo "  Created services/$(_svc)/.env"; \
+	fi
+	cd services/$(_svc) && npx prisma db push --skip-generate
 
 setup-%: ## Setup one service (e.g., make setup-auth)
 	$(eval _svc := $(subst setup-,,$@))
 	@$(if $(filter $(_svc),$(SERVICES)),,echo "Unknown: $(_svc). Valid: $(SERVICES)" && exit 1)
-	@echo "=== Setting up $(_svc) ==="
-	@if [ ! -f services/$(_svc)/.env ] && [ -f services/$(_svc)/.env.example ]; then \
-		cp services/$(_svc)/.env.example services/$(_svc)/.env; \
-		echo "  Created .env from .env.example"; \
-	fi
-	(cd services/$(_svc) && npm install && npx prisma generate && npx prisma db push)
+	npm install
+	$(MAKE) --no-print-directory db-$(_svc)
 
 install-%: ## Install deps for one service (e.g., make install-auth)
 	$(eval _svc := $(subst install-,,$@))
 	@$(if $(filter $(_svc),$(SERVICES)),,echo "Unknown: $(_svc). Valid: $(SERVICES)" && exit 1)
-	cd services/$(_svc) && npm install
+	npm install --workspace=services/$(_svc)
 
 # ── Test ─────────────────────────────────────────────────────────
 
@@ -90,7 +94,8 @@ lint-%: ## Lint one service (e.g., make lint-auth)
 
 # ── Build ────────────────────────────────────────────────────────
 
-build: ## Build (tsc) all services
+build: ## Build (tsc) shared packages, then all services
+	npm run build:packages
 	npm run build --workspaces --if-present
 
 build-%: ## Build one service (e.g., make build-auth)
@@ -101,30 +106,27 @@ build-%: ## Build one service (e.g., make build-auth)
 # ── Docker ───────────────────────────────────────────────────────
 
 DOCKER_TAG ?= latest
+# Matches the image names the compose file uses.
+IMAGE_PREFIX ?= ghcr.io/rifatbond007/ecommerce-microservices-platform
 
-docker-build-all: ## Build Docker images for all services + frontend. Override tag: DOCKER_TAG=v1.0
-	@set -e; \
-	for svc in $(SERVICES); do \
-		echo "=== Building ecommerce/$$svc:$(DOCKER_TAG) ==="; \
-		docker build -t ecommerce/$$svc:$(DOCKER_TAG) services/$$svc; \
-	done; \
-	echo "=== Building ecommerce/frontend:$(DOCKER_TAG) ==="; \
-	docker build -t ecommerce/frontend:$(DOCKER_TAG) $(FRONTEND_DIR); \
-	echo "All images built."
+docker-build-all: $(SERVICES:%=docker-build-%) docker-build-frontend docker-build-migrate ## Build every image. Override tag: DOCKER_TAG=v1.0
 
-docker-build-%: ## Build one service Docker image (e.g., make docker-build-auth)
+docker-build-%: ## Build one service image (e.g., make docker-build-auth)
 	$(eval _svc := $(subst docker-build-,,$@))
-	@$(if $(filter $(_svc),$(SERVICES)),,echo "Unknown: $(_svc). Valid: $(SERVICES)" && exit 1)
-	docker build -t ecommerce/$(_svc):$(DOCKER_TAG) services/$(_svc)
+	@$(if $(filter $(_svc),$(SERVICES)),,echo "Unknown: $(_svc). Valid: $(SERVICES) frontend migrate" && exit 1)
+	docker build -f docker/service.Dockerfile --build-arg SERVICE=$(_svc) -t $(IMAGE_PREFIX)/$(_svc):$(DOCKER_TAG) .
 
-docker-build-frontend: ## Build frontend Docker image
-	docker build -t ecommerce/frontend:$(DOCKER_TAG) $(FRONTEND_DIR)
+docker-build-frontend: ## Build the frontend image
+	docker build -f docker/frontend.Dockerfile -t $(IMAGE_PREFIX)/frontend:$(DOCKER_TAG) .
 
-docker-up: infra-up ## Start full stack (infra + all services)
-	cd $(INFRA_DIR) && docker compose up -d
+docker-build-migrate: ## Build the one-shot schema image
+	docker build -f docker/migrate.Dockerfile -t $(IMAGE_PREFIX)/migrate:$(DOCKER_TAG) .
 
-docker-down: ## Stop full stack (infra + services)
-	cd $(INFRA_DIR) && docker compose down --remove-orphans
+docker-up: ## Start the full stack from images on http://localhost:8080 (needs infra/.env, see infra/.env.example)
+	cd $(INFRA_DIR) && $(COMPOSE_APPS) up -d --wait
+
+docker-down: ## Stop the full stack
+	cd $(INFRA_DIR) && $(COMPOSE_APPS) down --remove-orphans
 
 # ── Cleanup ──────────────────────────────────────────────────────
 

@@ -10,6 +10,10 @@ CREATE SCHEMA IF NOT EXISTS cart_service;
 CREATE SCHEMA IF NOT EXISTS order_schema;
 CREATE SCHEMA IF NOT EXISTS payment_service;
 CREATE SCHEMA IF NOT EXISTS gateway;
+CREATE SCHEMA IF NOT EXISTS user_service;
+CREATE SCHEMA IF NOT EXISTS notification_service;
+CREATE SCHEMA IF NOT EXISTS search_service;
+CREATE SCHEMA IF NOT EXISTS admin_service;
 
 -- Enable UUID generation
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";

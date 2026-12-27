@@ -1,52 +1,25 @@
 #!/usr/bin/env bash
-# Bootstrap: ensure the initial admin user exists and is promoted to role=admin.
-# Idempotent — safe to run repeatedly.
-#
-# Usage:
-#   ADMIN_EMAIL=admin@ecommerce.local ADMIN_PASSWORD='Admin123!Change-me' bash scripts/seed.sh
-#
-# Requires: auth service running AND gateway reachable. Defaults match .env.example.
-
+# Creates the admin account and promotes it. Safe to run repeatedly.
+#   ADMIN_EMAIL=you@example.com ADMIN_PASSWORD='...' bash scripts/seed.sh
+# Needs the gateway and auth running, and DATABASE_URL (or services/auth/.env)
+# pointing at the auth schema. Against the compose stack, promote with:
+#   docker compose ... exec -e ADMIN_EMAIL=... auth node dist/scripts/promote-admin.js
 set -euo pipefail
+cd "$(dirname "$0")/.."
 
-ADMIN_EMAIL="${ADMIN_EMAIL:-admin@ecommerce.local}"
-ADMIN_PASSWORD="${ADMIN_PASSWORD:-Admin123!Change-me}"
+: "${ADMIN_EMAIL:?set ADMIN_EMAIL}"
+: "${ADMIN_PASSWORD:?set ADMIN_PASSWORD}"
 BASE_URL="${BASE_URL:-http://localhost:3000}"
 
-echo "▶ Ensuring admin exists at $ADMIN_EMAIL"
+body=$(jq -n --arg e "$ADMIN_EMAIL" --arg p "$ADMIN_PASSWORD" --arg u "admin$(date +%s)" \
+  '{email:$e, password:$p, username:$u, firstName:"Site", lastName:"Admin"}')
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE_URL/api/v1/auth/register" \
+  -H 'Content-Type: application/json' -d "$body")
+case "$code" in
+  201) echo "registered $ADMIN_EMAIL" ;;
+  409) echo "$ADMIN_EMAIL already exists" ;;
+  *) echo "register failed: HTTP $code" >&2; exit 1 ;;
+esac
 
-# Register (idempotent: 409 is fine — user already exists)
-register_code=$(curl -s -o /tmp/seed-register.json -w "%{http_code}" \
-  -X POST "$BASE_URL/api/v1/auth/register" \
-  -H 'Content-Type: application/json' \
-  -d "$(jq -n --arg email "$ADMIN_EMAIL" --arg pw "$ADMIN_PASSWORD" --arg u admin_$(date +%s) \
-      '{email:$email, password:$pw, username:$u, firstName:"Site", lastName:"Admin", phone:""}')")
-echo "  register: HTTP $register_code"
-
-# Login
-login_json=$(curl -s -X POST "$BASE_URL/api/v1/auth/login" \
-  -H 'Content-Type: application/json' \
-  -d "$(jq -n --arg email "$ADMIN_EMAIL" --arg pw "$ADMIN_PASSWORD" '{email:$email, password:$pw}')")
-TOKEN=$(echo "$login_json" | jq -r '.data.accessToken // .data.access_token // empty')
-
-if [ -z "$TOKEN" ] || [ "$TOKEN" = "null" ]; then
-  echo "  login: failed"
-  echo "$login_json" | jq . || true
-  exit 1
-fi
-echo "  login: ✓"
-
-# Verify admin role
-me=$(curl -s "$BASE_URL/api/v1/auth/me" -H "Authorization: Bearer $TOKEN")
-role=$(echo "$me" | jq -r '.data.role // empty')
-echo "  /me role: $role"
-
-if [ "$role" != "admin" ]; then
-  echo "  role is not admin. Check that ADMIN_EMAIL in auth/.env matches the registered email."
-  echo "  The auth service auto-promotes users whose email matches config.admin.email."
-  exit 2
-fi
-
-echo "✔ admin user is ready"
-echo "  email:    $ADMIN_EMAIL"
-echo "  password: $ADMIN_PASSWORD"
+(cd services/auth && ADMIN_EMAIL="$ADMIN_EMAIL" npx ts-node-dev --transpile-only --quiet src/scripts/promote-admin.ts)
+echo "Sign in again to pick up the admin role."
