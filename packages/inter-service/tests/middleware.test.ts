@@ -1,5 +1,4 @@
 import type { Request } from 'express';
-import { UnauthorizedError } from '@ecommerce/common';
 import { buildSignedHeaders, createInterServiceMiddleware } from '../src';
 
 const config = { secret: 'test-secret', keyId: 'v1', clockSkewSeconds: 60 };
@@ -26,10 +25,10 @@ describe('createInterServiceMiddleware', () => {
     expect(next).toHaveBeenCalledWith();
   });
 
-  it('rejects an unsigned request with UnauthorizedError', () => {
+  it('rejects an unsigned request with its own 401 code', () => {
     const next = jest.fn();
     createInterServiceMiddleware(config)(makeReq({}), {} as never, next);
-    expect(next.mock.calls[0][0]).toBeInstanceOf(UnauthorizedError);
+    expect(next.mock.calls[0][0]).toMatchObject({ statusCode: 401, errorCode: 'INTER_SERVICE_SIGNATURE_INVALID' });
   });
 
   it('lets a skipped request through unsigned', () => {

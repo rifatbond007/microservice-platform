@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import axios from 'axios';
 import { ForbiddenError, ServiceUnavailableError, UnauthorizedError } from '@ecommerce/common';
-import { IdentityCache } from '@ecommerce/inter-service';
+import { IdentityCache, SIGNATURE_INVALID } from '@ecommerce/inter-service';
 import { config } from '../config';
 import { buildSignedHeaders } from '../lib/inter-service';
 
@@ -73,7 +73,9 @@ export const authenticate = async (
   } catch (error) {
     if (!axios.isAxiosError?.(error)) return next(error);
     const status = error.response?.status;
-    if (status === 401 || status === 403 || status === 404) {
+    // A rejected signature is our misconfiguration, not the caller's 401.
+    const signatureRejected = error.response?.data?.error?.code === SIGNATURE_INVALID;
+    if (!signatureRejected && (status === 401 || status === 403 || status === 404)) {
       return next(new UnauthorizedError('Invalid or expired token'));
     }
     next(new ServiceUnavailableError('Authentication service is unavailable'));
