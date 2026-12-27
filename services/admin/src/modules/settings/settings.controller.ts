@@ -1,75 +1,33 @@
-import { Response, NextFunction } from 'express';
+import { audit } from '../../lib/audit';
+import { respond } from '../../utils/respond';
+import { validate, validateQuery } from '../../utils/validate';
 import { settingsService } from './settings.service';
-import { validateQuery, validate } from '../../utils/validate';
-import { settingSchema, settingQuerySchema } from './settings.types';
-import type { AuthRequest } from '../../middleware';
+import { settingQuerySchema, updateSettingsSchema } from './settings.types';
 
-export class SettingsController {
-  async getSettings(req: AuthRequest, res: Response, next: NextFunction) {
-    try {
-      const query = validateQuery(settingQuerySchema, req.query);
-      const result = await settingsService.findAll(query, req.user!.id);
-      
-      res.json({
-        success: true,
-        data: result,
-      });
-    } catch (error) {
-      next(error);
-    }
-  }
+export const settingsController = {
+  getSettings: respond(async (req) =>
+    settingsService.findAll(validateQuery(settingQuerySchema, req.query).category)
+  ),
 
-  async getSetting(req: AuthRequest, res: Response, next: NextFunction) {
-    try {
-      const { key } = req.params;
-      const result = await settingsService.findByKey(key, req.user!.id);
-      
-      res.json({
-        success: true,
-        data: result,
-      });
-    } catch (error) {
-      next(error);
-    }
-  }
+  getPublicSettings: respond(() => settingsService.getPublicSettings()),
 
-  async updateSetting(req: AuthRequest, res: Response, next: NextFunction) {
-    try {
-      const input = validate(settingSchema, req.body);
-      const result = await settingsService.upsert(input, req.user!.id, req.ip);
-      
-      res.json({
-        success: true,
-        data: result,
-      });
-    } catch (error) {
-      next(error);
-    }
-  }
+  getSetting: respond((req) => settingsService.findByKey(req.params.key)),
 
-  async deleteSetting(req: AuthRequest, res: Response, next: NextFunction) {
-    try {
-      const { key } = req.params;
-      const result = await settingsService.delete(key, req.user!.id, req.ip);
-      
-      res.json(result);
-    } catch (error) {
-      next(error);
-    }
-  }
+  updateSettings: respond(async (req) => {
+    const { settings } = validate(updateSettingsSchema, req.body);
+    const result = await settingsService.update(settings);
+    // Values are left out: a setting may hold something sensitive.
+    await audit(req, {
+      action: 'UPDATE_SETTINGS',
+      entityType: 'setting',
+      details: { keys: settings.map(({ key }) => key) },
+    });
+    return result;
+  }),
 
-  async getPublicSettings(_req: AuthRequest, res: Response, next: NextFunction) {
-    try {
-      const result = await settingsService.getPublicSettings();
-      
-      res.json({
-        success: true,
-        data: result,
-      });
-    } catch (error) {
-      next(error);
-    }
-  }
-}
-
-export const settingsController = new SettingsController();
+  deleteSetting: respond(async (req) => {
+    const { key } = req.params;
+    await settingsService.delete(key);
+    await audit(req, { action: 'DELETE_SETTING', entityType: 'setting', entityId: key });
+  }),
+};

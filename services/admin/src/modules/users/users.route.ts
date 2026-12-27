@@ -164,4 +164,8 @@ router.delete('/:id', authenticate, requireAdmin, usersController.deleteUser);
  */
 router.get('/:id/addresses', authenticate, requireAdmin, usersController.getUserAddresses);
 
+router.post('/:id/approve-seller', authenticate, requireAdmin, usersController.approveSeller);
+
+router.post('/:id/reject-seller', authenticate, requireAdmin, usersController.rejectSeller);
+
 export default router;

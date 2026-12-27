@@ -1,20 +1,24 @@
 import { z } from 'zod';
 
-export const updateProductSchema = z.object({
-  name: z.string().min(1).optional(),
-  description: z.string().optional(),
-  basePrice: z.coerce.number().min(0).optional(),
-  isActive: z.boolean().optional(),
-  isFeatured: z.boolean().optional(),
-});
+/** The product service owns the field rules; this only insists on an object. */
+export const updateProductSchema = z.record(z.unknown());
+
+export const toggleSchema = z.object({ value: z.boolean().optional() });
+
+const flag = z.enum(['true', 'false']).or(z.literal('')).optional();
 
 export const productQuerySchema = z.object({
-  page: z.coerce.number().min(1).default(1),
-  limit: z.coerce.number().min(1).max(100).default(20),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
   search: z.string().optional(),
-  category: z.string().optional(),
-  isActive: z.coerce.boolean().optional(),
-  isFeatured: z.coerce.boolean().optional(),
+  categoryId: z.string().optional(),
+  brandId: z.string().optional(),
+  minPrice: z.string().optional(),
+  maxPrice: z.string().optional(),
+  sort: z.string().optional(),
+  isActive: flag,
+  isFeatured: flag,
+  onSale: flag,
 });
 
 export type UpdateProductInput = z.infer<typeof updateProductSchema>;

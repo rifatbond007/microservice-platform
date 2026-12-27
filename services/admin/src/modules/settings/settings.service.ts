@@ -1,14 +1,17 @@
 import { settingsRepository } from '../../repositories';
 import { NotFoundError } from '@ecommerce/common';
-import { dashboardService } from '../dashboard/dashboard.service';
-import type { SettingInput, SettingQueryInput } from './settings.types';
+import type { SettingInput } from './settings.types';
 
 export class SettingsService {
-  async findAll(query: SettingQueryInput, _adminId: string) {
-    return settingsRepository.findAll(query.category);
+  findAll(category?: string) {
+    return settingsRepository.findAll({ category });
   }
 
-  async findByKey(key: string, _adminId: string) {
+  getPublicSettings() {
+    return settingsRepository.findAll({ isPublic: true });
+  }
+
+  async findByKey(key: string) {
     const setting = await settingsRepository.findByKey(key);
     if (!setting) {
       throw new NotFoundError('Setting');
@@ -16,37 +19,15 @@ export class SettingsService {
     return setting;
   }
 
-  async upsert(input: SettingInput, adminId: string, ipAddress?: string) {
-    const result = await settingsRepository.upsert(input.key, input.value, input.type, input.category);
-
-    await dashboardService.logAction({
-      action: 'UPDATE_SETTING',
-      entityType: 'setting',
-      entityId: input.key,
-      userId: adminId,
-      details: { key: input.key, category: input.category },
-      ipAddress,
-    });
-
-    return result;
-  }
-
-  async delete(key: string, adminId: string, ipAddress?: string) {
-    await settingsRepository.delete(key);
-
-    await dashboardService.logAction({
-      action: 'DELETE_SETTING',
-      entityType: 'setting',
-      entityId: key,
-      userId: adminId,
-      ipAddress,
-    });
-
-    return { success: true, message: 'Setting deleted successfully' };
-  }
-
-  async getPublicSettings() {
+  /** All or nothing. Returns the complete list, as GET does. */
+  async update(settings: SettingInput[]) {
+    await settingsRepository.upsertMany(settings);
     return settingsRepository.findAll();
+  }
+
+  async delete(key: string) {
+    await this.findByKey(key);
+    await settingsRepository.delete(key);
   }
 }
 

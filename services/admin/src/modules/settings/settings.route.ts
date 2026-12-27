@@ -75,16 +75,19 @@ router.get('/:key', authenticate, requireAdmin, settingsController.getSetting);
  *         application/json:
  *           schema:
  *             type: object
- *             required:
- *               - key
- *               - value
+ *             required: [settings]
  *             properties:
- *               key:
- *                 type: string
- *               value:
- *                 type: string
- *               description:
- *                 type: string
+ *               settings:
+ *                 type: array
+ *                 items:
+ *                   type: object
+ *                   required: [key, value]
+ *                   properties:
+ *                     key: { type: string }
+ *                     value: { type: string }
+ *                     type: { type: string, enum: [string, number, boolean, json] }
+ *                     category: { type: string }
+ *                     isPublic: { type: boolean }
  *     responses:
  *       200:
  *         description: Setting updated successfully
@@ -93,7 +96,7 @@ router.get('/:key', authenticate, requireAdmin, settingsController.getSetting);
  *       403:
  *         description: Forbidden - admin role required
  */
-router.put('/', authenticate, requireAdmin, settingsController.updateSetting);
+router.put('/', authenticate, requireAdmin, settingsController.updateSettings);
 
 /**
  * @swagger

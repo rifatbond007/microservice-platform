@@ -1,4 +1,3 @@
 export { errorHandler, notFoundHandler } from './error.middleware';
-export { authenticate, requireAdmin, requireSuperAdmin, type AuthRequest, type AuthUser } from './auth.middleware';
-export { internalAdminCallGuard } from './internal-call';
+export { authenticate, requireAdmin, callerOf, type AuthRequest, type AuthUser, type Caller } from './auth.middleware';
 export { verifyInterService } from './inter-service.middleware';

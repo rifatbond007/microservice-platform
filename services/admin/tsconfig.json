@@ -54,7 +54,7 @@
         "types/*"
       ],
       "@prisma/admin": [
-        "../node_modules/.prisma/admin"
+        "../node_modules/@prisma/admin"
       ]
     }
   },

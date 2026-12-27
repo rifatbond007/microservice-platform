@@ -1,73 +1,35 @@
-import { Response, NextFunction } from 'express';
+import { callerOf } from '../../middleware';
+import { audit } from '../../lib/audit';
+import { idParam } from '../../utils/params';
+import { respond } from '../../utils/respond';
+import { validate, validateQuery } from '../../utils/validate';
 import { ordersService } from './orders.service';
-import { validateQuery, validate } from '../../utils/validate';
-import { updateOrderStatusSchema, orderQuerySchema } from './orders.types';
-import type { AuthRequest } from '../../middleware';
+import { orderQuerySchema, orderStatsQuerySchema, updateOrderStatusSchema } from './orders.types';
 
-/** Forward the admin's Bearer token so the gateway can re-verify when
- * the ordersService makes an internal admin call (Bug 3 fix). */
-function extractToken(req: AuthRequest): string | undefined {
-  const auth = req.headers.authorization;
-  if (!auth || !auth.startsWith('Bearer ')) return undefined;
-  return auth.substring(7);
-}
+export const ordersController = {
+  getOrders: respond(async (req) =>
+    ordersService.findAll(callerOf(req), validateQuery(orderQuerySchema, req.query))
+  ),
 
-export class OrdersController {
-  async getOrders(req: AuthRequest, res: Response, next: NextFunction) {
-    try {
-      const query = validateQuery(orderQuerySchema, req.query);
-      const result = await ordersService.findAll(query, req.user!.id, req.ip, extractToken(req));
+  getOrderById: respond(async (req) => ordersService.findById(callerOf(req), idParam(req))),
 
-      res.json(result);
-    } catch (error) {
-      next(error);
-    }
-  }
+  updateOrderStatus: respond(async (req) => {
+    const id = idParam(req);
+    const changes = validate(updateOrderStatusSchema, req.body);
+    const order = await ordersService.updateStatus(callerOf(req), id, changes);
+    await audit(req, { action: 'UPDATE_ORDER_STATUS', entityType: 'order', entityId: id, details: { changes } });
+    return order;
+  }),
 
-  async getOrderById(req: AuthRequest, res: Response, next: NextFunction) {
-    try {
-      const { id } = req.params;
-      const result = await ordersService.findById(id, req.user!.id, req.ip, extractToken(req));
+  cancelOrder: respond(async (req) => {
+    const id = idParam(req);
+    const order = await ordersService.cancel(callerOf(req), id);
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.slice(0, 500) : undefined;
+    await audit(req, { action: 'CANCEL_ORDER', entityType: 'order', entityId: id, details: { reason } });
+    return order;
+  }),
 
-      res.json(result);
-    } catch (error) {
-      next(error);
-    }
-  }
-
-  async updateOrderStatus(req: AuthRequest, res: Response, next: NextFunction) {
-    try {
-      const { id } = req.params;
-      const input = validate(updateOrderStatusSchema, req.body);
-      const result = await ordersService.updateStatus(id, input, req.user!.id, req.ip, extractToken(req));
-
-      res.json(result);
-    } catch (error) {
-      next(error);
-    }
-  }
-
-  async cancelOrder(req: AuthRequest, res: Response, next: NextFunction) {
-    try {
-      const { id } = req.params;
-      const reason = req.body.reason;
-      const result = await ordersService.cancel(id, req.user!.id, reason, req.ip, extractToken(req));
-
-      res.json(result);
-    } catch (error) {
-      next(error);
-    }
-  }
-
-  async getStats(req: AuthRequest, res: Response, next: NextFunction) {
-    try {
-      const result = await ordersService.getStats(req.user!.id, req.ip, extractToken(req));
-
-      res.json(result);
-    } catch (error) {
-      next(error);
-    }
-  }
-}
-
-export const ordersController = new OrdersController();
+  getStats: respond(async (req) =>
+    ordersService.getStats(callerOf(req), validateQuery(orderStatsQuerySchema, req.query).period)
+  ),
+};
