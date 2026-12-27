@@ -76,8 +76,8 @@ export function ProfilePage() {
       const { data } = await userApi.updateProfile({
         firstName: form.firstName,
         lastName: form.lastName,
-        phone: form.phone || undefined,
-        avatarUrl: form.avatarUrl || undefined,
+        phone: form.phone,
+        avatarUrl: form.avatarUrl || null,
       });
       setUser(data);
       setProfileSuccess('Profile updated successfully');

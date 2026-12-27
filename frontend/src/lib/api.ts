@@ -177,9 +177,9 @@ export interface AddressInput {
   type?: string;
   firstName: string;
   lastName: string;
-  phone?: string;
+  phone?: string | null;
   addressLine1: string;
-  addressLine2?: string;
+  addressLine2?: string | null;
   city: string;
   state: string;
   postalCode: string;
@@ -190,7 +190,7 @@ export interface AddressInput {
 type Params = Record<string, unknown>;
 
 export const userApi = {
-  updateProfile: (data: { firstName?: string; lastName?: string; phone?: string; avatarUrl?: string }) =>
+  updateProfile: (data: { firstName?: string; lastName?: string; phone?: string; avatarUrl?: string | null }) =>
     api.put('/auth/users/profile', data),
   changePassword: (currentPassword: string, newPassword: string) =>
     api.post('/auth/change-password', { currentPassword, newPassword }),

@@ -30,6 +30,8 @@ export function ProductReviewsPage() {
   const navigate = useNavigate();
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const [reviews, setReviews] = useState<Review[]>([]);
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -37,13 +39,15 @@ export function ProductReviewsPage() {
   const [submitting, setSubmitting] = useState(false);
   const [hoverRating, setHoverRating] = useState(0);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (next = 1) => {
     if (!productId) return;
-    setLoading(true);
+    if (next === 1) setLoading(true);
     setError('');
     try {
-      const r = await userApi.getReviews(productId);
-      setReviews(r.data.reviews);
+      const r = await userApi.getReviews(productId, { page: next, limit: 10 });
+      setReviews((shown) => (next === 1 ? r.data.reviews : [...shown, ...r.data.reviews]));
+      setTotal(r.data.pagination.total);
+      setPage(next);
     } catch {
       setError('Failed to load reviews');
     } finally {
@@ -165,7 +169,7 @@ export function ProductReviewsPage() {
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Product Reviews</h1>
           {reviews.length > 0 && (
-            <p className="text-muted-foreground mt-1">{reviews.length} review{reviews.length !== 1 && 's'}</p>
+            <p className="text-muted-foreground mt-1">{total} review{total !== 1 && 's'}</p>
           )}
         </div>
         <Dialog open={dialogOpen} onOpenChange={openDialog}>
@@ -302,6 +306,11 @@ export function ProductReviewsPage() {
               </motion.div>
             );
           })}
+          {reviews.length < total && (
+            <div className="text-center">
+              <Button variant="outline" onClick={() => load(page + 1)}>Show more reviews</Button>
+            </div>
+          )}
         </motion.div>
       )}
     </div>

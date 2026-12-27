@@ -50,8 +50,9 @@ export function AddressForm({ initial, onSubmit, onCancel }: Props) {
       await onSubmit({
         ...form,
         country: form.country.trim().toUpperCase(),
-        addressLine2: form.addressLine2 || undefined,
-        phone: form.phone || undefined,
+        // null clears a saved value; a new address just leaves it out.
+        addressLine2: form.addressLine2 || (initial ? null : undefined),
+        phone: form.phone || (initial ? null : undefined),
       });
     } catch (err) {
       setError(getErrorMessage(err, 'Could not save the address'));

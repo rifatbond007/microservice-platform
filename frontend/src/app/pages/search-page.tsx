@@ -5,7 +5,6 @@ import { searchApi, getErrorMessage } from '@/lib/api';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Search, SearchX, Package } from 'lucide-react';
 
@@ -149,11 +148,6 @@ export function SearchPage() {
                           <p className="text-lg font-bold">
                             ${Number(p.basePrice).toFixed(2)}
                           </p>
-                          {p.compareAtPrice && Number(p.compareAtPrice) > 0 && (
-                            <Badge variant="warning" className="text-[10px] leading-none py-0.5">
-                              Sale
-                            </Badge>
-                          )}
                         </div>
                       </CardContent>
                     </Card>
