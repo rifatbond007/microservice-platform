@@ -1,9 +1,9 @@
 import { Router } from 'express';
 import { inventoryController } from './inventory.controller';
 import { warehouseController } from './inventory.controller';
-import { authenticate, requireAdminOrSeller, optionalAuth } from '../../middleware';
-import { validate } from '../../utils/validate';
-import { createInventorySchema, inventoryQuerySchema, createWarehouseSchema, updateWarehouseSchema } from './inventory.validator';
+import { authenticate, requireAdminOrSeller, requireAdmin } from '../../middleware';
+import { validate, validateId } from '../../utils/validate';
+import { adjustInventorySchema, reserveInventorySchema, createInventorySchema, inventoryQuerySchema, createWarehouseSchema, updateWarehouseSchema } from './inventory.validator';
 
 const router = Router();
 
@@ -28,7 +28,7 @@ const router = Router();
  *       200:
  *         description: List of inventory records
  */
-router.get('/', optionalAuth, validate(inventoryQuerySchema), inventoryController.getInventories);
+router.get('/', authenticate, requireAdminOrSeller, validate(inventoryQuerySchema), inventoryController.getInventories);
 
 /**
  * @swagger
@@ -46,7 +46,7 @@ router.get('/', optionalAuth, validate(inventoryQuerySchema), inventoryControlle
  *       200:
  *         description: Inventory records found
  */
-router.get('/product/:productId', optionalAuth, inventoryController.getInventoryByProductId);
+router.get('/product/:productId', authenticate, requireAdminOrSeller, validateId('productId'), inventoryController.getInventoryByProductId);
 
 /**
  * @swagger
@@ -64,7 +64,7 @@ router.get('/product/:productId', optionalAuth, inventoryController.getInventory
  *       200:
  *         description: Inventory records found
  */
-router.get('/variant/:variantId', optionalAuth, inventoryController.getInventoryByVariantId);
+router.get('/variant/:variantId', authenticate, requireAdminOrSeller, validateId('variantId'), inventoryController.getInventoryByVariantId);
 
 /**
  * @swagger
@@ -127,7 +127,7 @@ router.post('/', authenticate, requireAdminOrSeller, validate(createInventorySch
  *       404:
  *         description: Inventory not found
  */
-router.post('/:id/adjust', authenticate, requireAdminOrSeller, inventoryController.adjustQuantity);
+router.post('/:id/adjust', authenticate, requireAdminOrSeller, validateId(), validate(adjustInventorySchema), inventoryController.adjustQuantity);
 
 /**
  * @swagger
@@ -160,7 +160,7 @@ router.post('/:id/adjust', authenticate, requireAdminOrSeller, inventoryControll
  *       404:
  *         description: Inventory not found
  */
-router.post('/:id/reserve', authenticate, requireAdminOrSeller, inventoryController.reserveQuantity);
+router.post('/:id/reserve', authenticate, requireAdminOrSeller, validateId(), validate(reserveInventorySchema), inventoryController.reserveQuantity);
 
 /**
  * @swagger
@@ -193,7 +193,7 @@ router.post('/:id/reserve', authenticate, requireAdminOrSeller, inventoryControl
  *       404:
  *         description: Inventory not found
  */
-router.post('/:id/release', authenticate, requireAdminOrSeller, inventoryController.releaseReservation);
+router.post('/:id/release', authenticate, requireAdminOrSeller, validateId(), validate(reserveInventorySchema), inventoryController.releaseReservation);
 
 /**
  * @swagger
@@ -215,7 +215,7 @@ router.post('/:id/release', authenticate, requireAdminOrSeller, inventoryControl
  *       404:
  *         description: Inventory not found
  */
-router.delete('/:id', authenticate, requireAdminOrSeller, inventoryController.deleteInventory);
+router.delete('/:id', authenticate, requireAdminOrSeller, validateId(), inventoryController.deleteInventory);
 
 /**
  * @swagger
@@ -228,7 +228,7 @@ router.delete('/:id', authenticate, requireAdminOrSeller, inventoryController.de
  *       200:
  *         description: List of warehouses
  */
-router.get('/warehouses/all', optionalAuth, warehouseController.getWarehouses);
+router.get('/warehouses/all', authenticate, requireAdminOrSeller, warehouseController.getWarehouses);
 
 /**
  * @swagger
@@ -248,7 +248,7 @@ router.get('/warehouses/all', optionalAuth, warehouseController.getWarehouses);
  *       404:
  *         description: Warehouse not found
  */
-router.get('/warehouses/:id', optionalAuth, warehouseController.getWarehouseById);
+router.get('/warehouses/:id', authenticate, requireAdminOrSeller, validateId(), warehouseController.getWarehouseById);
 
 /**
  * @swagger
@@ -275,7 +275,7 @@ router.get('/warehouses/:id', optionalAuth, warehouseController.getWarehouseById
  *       403:
  *         description: Forbidden
  */
-router.post('/warehouses', authenticate, requireAdminOrSeller, validate(createWarehouseSchema), warehouseController.createWarehouse);
+router.post('/warehouses', authenticate, requireAdmin, validate(createWarehouseSchema), warehouseController.createWarehouse);
 
 /**
  * @swagger
@@ -308,7 +308,7 @@ router.post('/warehouses', authenticate, requireAdminOrSeller, validate(createWa
  *       404:
  *         description: Warehouse not found
  */
-router.put('/warehouses/:id', authenticate, requireAdminOrSeller, validate(updateWarehouseSchema), warehouseController.updateWarehouse);
+router.put('/warehouses/:id', authenticate, requireAdmin, validateId(), validate(updateWarehouseSchema), warehouseController.updateWarehouse);
 
 /**
  * @swagger
@@ -330,7 +330,7 @@ router.put('/warehouses/:id', authenticate, requireAdminOrSeller, validate(updat
  *       404:
  *         description: Warehouse not found
  */
-router.delete('/warehouses/:id', authenticate, requireAdminOrSeller, warehouseController.deleteWarehouse);
+router.delete('/warehouses/:id', authenticate, requireAdmin, validateId(), warehouseController.deleteWarehouse);
 
 /**
  * @swagger
@@ -353,6 +353,6 @@ router.delete('/warehouses/:id', authenticate, requireAdminOrSeller, warehouseCo
 // NOTE: this catch-all `/:id` GET must come AFTER all literal-path routes
 // (e.g. `/warehouses/all`, `/warehouses/:id`) so that Express does not
 // match `/warehouses/all` against the `/:id` parameter first.
-router.get('/:id', optionalAuth, inventoryController.getInventoryById);
+router.get('/:id', authenticate, requireAdminOrSeller, validateId(), inventoryController.getInventoryById);
 
 export default router;

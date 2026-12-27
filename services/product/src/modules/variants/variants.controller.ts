@@ -5,7 +5,7 @@ import type { AuthenticatedRequest } from '../../middleware';
 export class VariantsController {
   async getVariantById(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
-      const variant = await variantsService.getVariantById(req.params.id);
+      const variant = await variantsService.getVariantById(req.params.id, req.user);
       res.status(200).json({
         success: true,
         data: variant,
@@ -17,7 +17,7 @@ export class VariantsController {
 
   async getVariantsByProductId(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
-      const variants = await variantsService.getVariantsByProductId(req.params.productId);
+      const variants = await variantsService.getVariantsByProductId(req.params.productId, req.user);
       res.status(200).json({
         success: true,
         data: variants,
@@ -29,7 +29,7 @@ export class VariantsController {
 
   async createVariant(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
-      const variant = await variantsService.createVariant(req.body);
+      const variant = await variantsService.createVariant(req.body, req.user!);
       res.status(201).json({
         success: true,
         data: variant,
@@ -41,7 +41,7 @@ export class VariantsController {
 
   async updateVariant(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
-      const variant = await variantsService.updateVariant(req.params.id, req.body);
+      const variant = await variantsService.updateVariant(req.params.id, req.body, req.user!);
       res.status(200).json({
         success: true,
         data: variant,
@@ -53,7 +53,7 @@ export class VariantsController {
 
   async deleteVariant(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
-      await variantsService.deleteVariant(req.params.id);
+      await variantsService.deleteVariant(req.params.id, req.user!);
       res.status(200).json({
         success: true,
         message: 'Product variant deleted successfully',

@@ -18,8 +18,7 @@ export class AdminController {
   /** GET /products/admin/stats?period=week — used by the admin dashboard. */
   async getProductStats(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
-      const period = (req.query.period as Period) || 'week';
-      const since = periodStart(period);
+      const since = periodStart(req.query.period as Period);
 
       const [total, fresh] = await Promise.all([
         prisma.product.count(),

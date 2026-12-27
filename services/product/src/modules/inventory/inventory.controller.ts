@@ -1,15 +1,18 @@
 import { Response, NextFunction } from 'express';
 import { inventoryService, warehouseService } from './inventory.service';
 import type { AuthenticatedRequest } from '../../middleware';
+import type { InventoryQueryInput } from './inventory.validator';
 
 export class InventoryController {
   async getInventories(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
-      const result = await inventoryService.getInventories(req.query as any);
+      const result = await inventoryService.getInventories(
+        req.query as unknown as InventoryQueryInput,
+        req.user!
+      );
       res.status(200).json({
         success: true,
-        data: result.data,
-        pagination: result.pagination,
+        data: result,
       });
     } catch (error) {
       next(error);
@@ -18,7 +21,7 @@ export class InventoryController {
 
   async getInventoryById(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
-      const inventory = await inventoryService.getInventoryById(req.params.id);
+      const inventory = await inventoryService.getInventoryById(req.params.id, req.user!);
       res.status(200).json({
         success: true,
         data: inventory,
@@ -30,7 +33,7 @@ export class InventoryController {
 
   async getInventoryByProductId(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
-      const inventories = await inventoryService.getInventoryByProductId(req.params.productId);
+      const inventories = await inventoryService.getInventoryByProductId(req.params.productId, req.user!);
       res.status(200).json({
         success: true,
         data: inventories,
@@ -42,7 +45,7 @@ export class InventoryController {
 
   async getInventoryByVariantId(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
-      const inventory = await inventoryService.getInventoryByVariantId(req.params.variantId);
+      const inventory = await inventoryService.getInventoryByVariantId(req.params.variantId, req.user!);
       res.status(200).json({
         success: true,
         data: inventory,
@@ -54,7 +57,7 @@ export class InventoryController {
 
   async createInventory(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
-      const inventory = await inventoryService.createInventory(req.body);
+      const inventory = await inventoryService.createInventory(req.body, req.user!);
       res.status(201).json({
         success: true,
         data: inventory,
@@ -67,7 +70,7 @@ export class InventoryController {
   async adjustQuantity(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
       const { adjustment } = req.body;
-      const inventory = await inventoryService.adjustQuantity(req.params.id, adjustment);
+      const inventory = await inventoryService.adjustQuantity(req.params.id, adjustment, req.user!);
       res.status(200).json({
         success: true,
         data: inventory,
@@ -80,7 +83,7 @@ export class InventoryController {
   async reserveQuantity(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
       const { quantity } = req.body;
-      const inventory = await inventoryService.reserveQuantity(req.params.id, quantity);
+      const inventory = await inventoryService.reserveQuantity(req.params.id, quantity, req.user!);
       res.status(200).json({
         success: true,
         data: inventory,
@@ -93,7 +96,7 @@ export class InventoryController {
   async releaseReservation(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
       const { quantity } = req.body;
-      const inventory = await inventoryService.releaseReservation(req.params.id, quantity);
+      const inventory = await inventoryService.releaseReservation(req.params.id, quantity, req.user!);
       res.status(200).json({
         success: true,
         data: inventory,
@@ -105,7 +108,7 @@ export class InventoryController {
 
   async deleteInventory(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
-      await inventoryService.deleteInventory(req.params.id);
+      await inventoryService.deleteInventory(req.params.id, req.user!);
       res.status(200).json({
         success: true,
         message: 'Inventory deleted successfully',

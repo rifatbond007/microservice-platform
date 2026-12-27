@@ -27,7 +27,7 @@ export class CategoriesService {
 
   async getAllCategories(includeInactive: boolean = false): Promise<CategoryResponse[]> {
     const categories = await categoryRepository.findAll(includeInactive);
-    return categories.map(this.formatCategoryResponse);
+    return categories.map((category) => this.formatCategoryResponse(category));
   }
 
   async getCategoryTree(): Promise<CategoryTreeResponse[]> {
@@ -57,6 +57,7 @@ export class CategoriesService {
       name: input.name,
       slug: input.slug,
       description: input.description,
+      imageUrl: input.imageUrl,
       parentId: input.parentId,
       isActive: input.isActive,
       displayOrder: input.displayOrder,
@@ -75,19 +76,14 @@ export class CategoriesService {
     }
 
     if (input.parentId) {
-      const parent = await categoryRepository.findById(input.parentId);
-      if (!parent) {
-        throw new NotFoundError('Parent category');
-      }
-      if (input.parentId === id) {
-        throw new ConflictError('Category cannot be its own parent');
-      }
+      await this.assertValidParent(id, input.parentId);
     }
 
     const category = await categoryRepository.update(id, {
       name: input.name,
       slug: input.slug,
       description: input.description,
+      imageUrl: input.imageUrl,
       parentId: input.parentId,
       isActive: input.isActive,
       displayOrder: input.displayOrder,
@@ -115,19 +111,36 @@ export class CategoriesService {
     logger.info('Category deleted', { categoryId: id });
   }
 
+  /** Walks up from the new parent; meeting the category itself would create a loop. */
+  private async assertValidParent(id: string, parentId: string): Promise<void> {
+    const seen = new Set<string>();
+    let current: string | null = parentId;
+    while (current && !seen.has(current)) {
+      if (current === id) {
+        throw new ConflictError('Category cannot be placed under itself or its own subcategories');
+      }
+      seen.add(current);
+      const parent = await categoryRepository.findById(current);
+      if (!parent) throw new NotFoundError('Parent category');
+      current = parent.parentId;
+    }
+  }
+
   private formatCategoryResponse(category: any): CategoryResponse {
     return {
       id: category.id,
       name: category.name,
       slug: category.slug,
       description: category.description,
+      imageUrl: category.imageUrl ?? null,
+      productCount: category._count?.products ?? 0,
       parentId: category.parentId,
       isActive: category.isActive,
       sortOrder: category.displayOrder,
       createdAt: category.createdAt,
       updatedAt: category.updatedAt,
       parent: category.parent ? this.formatCategoryResponse(category.parent) : null,
-      children: category.children?.map(this.formatCategoryResponse) || [],
+      children: category.children?.map((child: any) => this.formatCategoryResponse(child)) || [],
     };
   }
 
@@ -141,10 +154,11 @@ export class CategoriesService {
         name: cat.name,
         slug: cat.slug,
         description: cat.description,
+        imageUrl: cat.imageUrl ?? null,
         isActive: cat.isActive,
         sortOrder: cat.displayOrder,
         children: [],
-        productCount: cat._count?.products || 0,
+        productCount: cat._count?.products ?? 0,
       });
     });
 

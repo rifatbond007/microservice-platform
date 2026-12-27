@@ -4,6 +4,7 @@ export { brandRepository, BrandRepository } from './brand.repository';
 export { categoryRepository, CategoryRepository } from './category.repository';
 export { productVariantRepository, ProductVariantRepository } from './product-variant.repository';
 export { inventoryRepository, InventoryRepository } from './inventory.repository';
+export { stockRepository, StockRepository } from './stock.repository';
 export { warehouseRepository, WarehouseRepository } from './warehouse.repository';
 
 export { prisma };

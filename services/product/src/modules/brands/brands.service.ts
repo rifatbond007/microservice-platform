@@ -27,7 +27,7 @@ export class BrandsService {
 
   async getAllBrands(includeInactive: boolean = false): Promise<BrandResponse[]> {
     const brands = await brandRepository.findAll(includeInactive);
-    return brands.map(this.formatBrandResponse);
+    return brands.map((brand) => this.formatBrandResponse(brand));
   }
 
   async createBrand(input: CreateBrandInput): Promise<BrandResponse> {

@@ -1,125 +1,98 @@
 import { productVariantRepository, productRepository } from '../../repositories';
+import type { VariantRecord } from '../../repositories/product-variant.repository';
 import { NotFoundError, ConflictError } from '@ecommerce/common';
 import { logger } from '../../lib/logger';
+import { canManage, type Caller } from '../../utils/access';
+import { productsService } from '../products/products.service';
 import type { CreateProductVariantInput, UpdateProductVariantInput } from './variants.validator';
 import type { ProductVariantResponse } from './variants.types';
 
-export class VariantsService {
-  async getVariantById(id: string): Promise<ProductVariantResponse> {
-    const variant = await productVariantRepository.findById(id);
+const numberOrNull = (value: unknown): number | null =>
+  value === null || value === undefined ? null : Number(value);
 
-    if (!variant) {
+export class VariantsService {
+  async getVariantById(id: string, caller?: Caller): Promise<ProductVariantResponse> {
+    const variant = await productVariantRepository.findById(id);
+    const visible = variant && variant.isActive && variant.product.isActive;
+    if (!variant || !(visible || canManage(variant.product, caller))) {
       throw new NotFoundError('Product variant');
     }
-
-    return this.formatVariantResponse(variant);
+    return this.format(variant, caller);
   }
 
-  async getVariantsByProductId(productId: string): Promise<ProductVariantResponse[]> {
+  async getVariantsByProductId(productId: string, caller?: Caller): Promise<ProductVariantResponse[]> {
     const product = await productRepository.findById(productId);
+    if (!product) throw new NotFoundError('Product');
+    const manages = canManage(product, caller);
+    if (!product.isActive && !manages) throw new NotFoundError('Product');
 
-    if (!product) {
-      throw new NotFoundError('Product');
-    }
-
-    const variants = await productVariantRepository.findByProductId(productId);
-    return variants.map(this.formatVariantResponse);
+    const variants = await productVariantRepository.findByProductId(productId, !manages);
+    return variants.map((variant) => this.format(variant, caller));
   }
 
-  async createVariant(input: CreateProductVariantInput): Promise<ProductVariantResponse> {
-    const product = await productRepository.findById(input.productId);
-
-    if (!product) {
-      throw new NotFoundError('Product');
-    }
-
-    const existingBySku = await productVariantRepository.findBySku(input.sku);
-    if (existingBySku) {
+  async createVariant(input: CreateProductVariantInput, caller: Caller): Promise<ProductVariantResponse> {
+    await productsService.requireManaged(input.productId, caller);
+    if (await productVariantRepository.findBySku(input.sku)) {
       throw new ConflictError('Variant with this SKU already exists');
     }
 
-    const variant = await productVariantRepository.create({
-      productId: input.productId,
-      sku: input.sku,
-      name: input.name,
-      price: input.price,
-      compareAtPrice: input.compareAtPrice,
-      costPerItem: input.costPerItem,
-      inventoryQuantity: input.inventoryQuantity,
-      inventoryPolicy: input.inventoryPolicy,
-      weight: input.weight,
-      barcode: input.barcode,
-      options: input.options,
-      isActive: input.isActive,
-    });
-
-    logger.info('Product variant created', { variantId: variant.id, name: variant.name });
-
-    return this.formatVariantResponse(variant);
+    const { inventoryQuantity, ...fields } = input;
+    const variant = await productVariantRepository.create(fields, inventoryQuantity);
+    logger.info('Product variant created', { variantId: variant.id });
+    if (inventoryQuantity !== undefined) await productsService.announceStock([variant.productId]);
+    return this.format(variant, caller);
   }
 
-  async updateVariant(id: string, input: UpdateProductVariantInput): Promise<ProductVariantResponse> {
-    const variant = await productVariantRepository.findById(id);
-
-    if (!variant) {
-      throw new NotFoundError('Product variant');
+  async updateVariant(
+    id: string,
+    input: UpdateProductVariantInput,
+    caller: Caller
+  ): Promise<ProductVariantResponse> {
+    const variant = await this.requireManaged(id, caller);
+    if (input.sku && input.sku !== variant.sku && (await productVariantRepository.findBySku(input.sku))) {
+      throw new ConflictError('Variant with this SKU already exists');
     }
 
-    if (input.sku && input.sku !== variant.sku) {
-      const existingBySku = await productVariantRepository.findBySku(input.sku);
-      if (existingBySku) {
-        throw new ConflictError('Variant with this SKU already exists');
-      }
-    }
-
-    const updated = await productVariantRepository.update(id, {
-      sku: input.sku,
-      name: input.name,
-      price: input.price,
-      compareAtPrice: input.compareAtPrice,
-      costPerItem: input.costPerItem,
-      inventoryQuantity: input.inventoryQuantity,
-      inventoryPolicy: input.inventoryPolicy,
-      weight: input.weight,
-      barcode: input.barcode,
-      options: input.options,
-      isActive: input.isActive,
-    });
-
-    logger.info('Product variant updated', { variantId: id, name: updated.name });
-
-    return this.formatVariantResponse(updated);
+    const { inventoryQuantity, ...fields } = input;
+    const updated = await productVariantRepository.update(id, variant.productId, fields, inventoryQuantity);
+    logger.info('Product variant updated', { variantId: id });
+    if (inventoryQuantity !== undefined) await productsService.announceStock([variant.productId]);
+    return this.format(updated, caller);
   }
 
-  async deleteVariant(id: string): Promise<void> {
-    const variant = await productVariantRepository.findById(id);
-
-    if (!variant) {
-      throw new NotFoundError('Product variant');
-    }
-
+  async deleteVariant(id: string, caller: Caller): Promise<void> {
+    await this.requireManaged(id, caller);
     await productVariantRepository.delete(id);
-
     logger.info('Product variant deleted', { variantId: id });
   }
 
-  private formatVariantResponse(variant: any): ProductVariantResponse {
+  private async requireManaged(id: string, caller: Caller): Promise<VariantRecord> {
+    const variant = await productVariantRepository.findById(id);
+    if (!variant || !canManage(variant.product, caller)) throw new NotFoundError('Product variant');
+    return variant;
+  }
+
+  private format(variant: VariantRecord, caller?: Caller): ProductVariantResponse {
+    const { inventories } = variant;
     return {
       id: variant.id,
       productId: variant.productId,
       sku: variant.sku,
       name: variant.name,
-      price: variant.price.toString(),
-      compareAtPrice: variant.compareAtPrice?.toString() ?? null,
-      costPerItem: variant.costPerItem?.toString() ?? null,
-      inventoryQuantity: variant.inventoryQuantity,
+      price: Number(variant.price),
+      compareAtPrice: numberOrNull(variant.compareAtPrice),
+      // Inventory rows are what orders deduct from; the column only covers older variants.
+      inventoryQuantity: inventories.length
+        ? inventories.reduce((sum, row) => sum + row.quantity - row.reservedQuantity, 0)
+        : variant.inventoryQuantity,
       inventoryPolicy: variant.inventoryPolicy,
-      weight: variant.weight?.toString() ?? null,
+      weight: numberOrNull(variant.weight),
       barcode: variant.barcode,
-      options: variant.options,
+      options: variant.options as Record<string, unknown>,
       isActive: variant.isActive,
       createdAt: variant.createdAt,
       updatedAt: variant.updatedAt,
+      ...(canManage(variant.product, caller) ? { costPerItem: numberOrNull(variant.costPerItem) } : {}),
     };
   }
 }

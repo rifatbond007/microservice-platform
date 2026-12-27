@@ -3,25 +3,16 @@ export interface ProductVariantResponse {
   productId: string;
   sku: string;
   name: string;
-  price: string;
-  compareAtPrice: string | null;
-  costPerItem: string | null;
+  price: number;
+  compareAtPrice: number | null;
+  /** Only present for the owning seller and admins. */
+  costPerItem?: number | null;
   inventoryQuantity: number;
   inventoryPolicy: string;
-  weight: string | null;
+  weight: number | null;
   barcode: string | null;
   options: Record<string, unknown>;
   isActive: boolean;
   createdAt: Date;
   updatedAt: Date;
-}
-
-export interface PaginatedVariantsResponse {
-  data: ProductVariantResponse[];
-  pagination: {
-    page: number;
-    limit: number;
-    total: number;
-    totalPages: number;
-  };
 }

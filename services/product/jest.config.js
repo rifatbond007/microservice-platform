@@ -9,6 +9,6 @@ module.exports = {
   ],
   coverageDirectory: 'coverage',
   moduleNameMapper: {
-    '^@prisma/product$': '<rootDir>/node_modules/.prisma/product',
+    '^@prisma/product$': '<rootDir>/node_modules/@prisma/product',
   },
 };

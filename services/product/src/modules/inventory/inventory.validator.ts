@@ -1,34 +1,37 @@
 import { z } from 'zod';
+import { booleanParam, limitParam, pageParam } from '../../utils/validate';
+
+const MAX_UNITS = 1_000_000_000;
 
 export const createInventorySchema = z.object({
   body: z.object({
     productId: z.string().uuid(),
     variantId: z.string().uuid().optional(),
     warehouseId: z.string().uuid(),
-    quantity: z.number().int().min(0).optional(),
-    reorderPoint: z.number().int().min(0).optional(),
-    reorderQuantity: z.number().int().min(0).optional(),
+    quantity: z.number().int().min(0).max(MAX_UNITS).optional(),
+    reorderPoint: z.number().int().min(0).max(MAX_UNITS).optional(),
+    reorderQuantity: z.number().int().min(0).max(MAX_UNITS).optional(),
   }),
 });
 
 export const adjustInventorySchema = z.object({
   body: z.object({
-    adjustment: z.number().int(),
+    adjustment: z.number().int().min(-MAX_UNITS).max(MAX_UNITS),
   }),
 });
 
 export const reserveInventorySchema = z.object({
   body: z.object({
-    quantity: z.number().int().positive(),
+    quantity: z.number().int().positive().max(MAX_UNITS),
   }),
 });
 
 export const inventoryQuerySchema = z.object({
   query: z.object({
-    page: z.string().optional(),
-    limit: z.string().optional(),
-    lowStock: z.boolean().optional(),
-    outOfStock: z.boolean().optional(),
+    page: pageParam,
+    limit: limitParam(20),
+    lowStock: booleanParam.optional(),
+    outOfStock: booleanParam.optional(),
   }),
 });
 
@@ -37,7 +40,7 @@ export const createWarehouseSchema = z.object({
     name: z.string().min(1).max(100),
     code: z.string().min(1).max(20),
     addressLine1: z.string().min(1).max(255),
-    addressLine2: z.string().optional(),
+    addressLine2: z.string().max(255).optional(),
     city: z.string().min(1).max(100),
     state: z.string().min(1).max(100),
     postalCode: z.string().min(1).max(20),
@@ -51,7 +54,7 @@ export const updateWarehouseSchema = z.object({
     name: z.string().min(1).max(100).optional(),
     code: z.string().min(1).max(20).optional(),
     addressLine1: z.string().min(1).max(255).optional(),
-    addressLine2: z.string().nullable().optional(),
+    addressLine2: z.string().max(255).nullable().optional(),
     city: z.string().min(1).max(100).optional(),
     state: z.string().min(1).max(100).optional(),
     postalCode: z.string().min(1).max(20).optional(),

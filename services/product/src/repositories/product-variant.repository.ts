@@ -1,119 +1,73 @@
+import { Prisma } from '@prisma/product';
 import prisma from './prisma.client';
+import { stockRepository } from './stock.repository';
 
-export interface CreateProductVariantData {
-  productId: string;
-  sku: string;
-  name: string;
-  price: number;
-  compareAtPrice?: number;
-  costPerItem?: number;
-  inventoryQuantity?: number;
-  inventoryPolicy?: string;
-  weight?: number;
-  barcode?: string;
-  options?: Record<string, string>;
-  isActive?: boolean;
-}
+const include = {
+  product: { select: { id: true, sellerId: true, isActive: true } },
+  inventories: { select: { quantity: true, reservedQuantity: true } },
+} satisfies Prisma.ProductVariantInclude;
 
-export interface UpdateProductVariantData {
-  sku?: string;
-  name?: string;
-  price?: number;
-  compareAtPrice?: number | null;
-  costPerItem?: number | null;
-  inventoryQuantity?: number;
-  inventoryPolicy?: string;
-  weight?: number | null;
-  barcode?: string | null;
-  options?: Record<string, string>;
-  isActive?: boolean;
-}
+export type VariantRecord = Prisma.ProductVariantGetPayload<{ include: typeof include }>;
 
 export class ProductVariantRepository {
-  async findById(id: string) {
-    return prisma.productVariant.findUnique({
-      where: { id },
-      include: {
-        product: true,
-        inventories: true,
-      },
-    });
+  async findById(id: string): Promise<VariantRecord | null> {
+    return prisma.productVariant.findUnique({ where: { id }, include });
   }
 
   async findBySku(sku: string) {
-    return prisma.productVariant.findUnique({
-      where: { sku },
-    });
+    return prisma.productVariant.findUnique({ where: { sku }, select: { id: true } });
   }
 
-  async findByProductId(productId: string) {
+  async findByProductId(productId: string, activeOnly: boolean): Promise<VariantRecord[]> {
     return prisma.productVariant.findMany({
-      where: { productId },
-      include: {
-        inventories: true,
-      },
+      where: { productId, ...(activeOnly ? { isActive: true } : {}) },
+      include,
       orderBy: { createdAt: 'asc' },
     });
   }
 
-  async findAll(page: number = 1, limit: number = 20) {
-    const [variants, total] = await Promise.all([
-      prisma.productVariant.findMany({
-        include: {
-          product: true,
-        },
-        skip: (page - 1) * limit,
-        take: limit,
-        orderBy: { createdAt: 'desc' },
-      }),
-      prisma.productVariant.count(),
-    ]);
-
-    return { variants, total, page, limit };
-  }
-
-  async create(data: CreateProductVariantData) {
+  /** `stock` is kept in the default warehouse, where orders deduct from. */
+  async create(data: Prisma.ProductVariantUncheckedCreateInput, stock?: number): Promise<VariantRecord> {
+    const inventories =
+      stock === undefined
+        ? undefined
+        : {
+            create: [
+              {
+                productId: data.productId,
+                warehouseId: await stockRepository.defaultWarehouseId(),
+                quantity: stock,
+              },
+            ],
+          };
     return prisma.productVariant.create({
-      data: {
-        productId: data.productId,
-        sku: data.sku,
-        name: data.name,
-        price: data.price,
-        compareAtPrice: data.compareAtPrice,
-        costPerItem: data.costPerItem,
-        inventoryQuantity: data.inventoryQuantity ?? 0,
-        inventoryPolicy: data.inventoryPolicy ?? 'deny',
-        weight: data.weight,
-        barcode: data.barcode,
-        options: data.options ?? {},
-        isActive: data.isActive ?? true,
-      },
+      data: { ...data, inventoryQuantity: stock, inventories },
+      include,
     });
   }
 
-  async update(id: string, data: UpdateProductVariantData) {
-    return prisma.productVariant.update({
-      where: { id },
-      data: {
-        sku: data.sku,
-        name: data.name,
-        price: data.price,
-        compareAtPrice: data.compareAtPrice,
-        costPerItem: data.costPerItem,
-        inventoryQuantity: data.inventoryQuantity,
-        inventoryPolicy: data.inventoryPolicy,
-        weight: data.weight,
-        barcode: data.barcode,
-        options: data.options,
-        isActive: data.isActive,
-      },
+  async update(
+    id: string,
+    productId: string,
+    data: Prisma.ProductVariantUncheckedUpdateInput,
+    stock?: number
+  ): Promise<VariantRecord> {
+    if (stock === undefined) {
+      return prisma.productVariant.update({ where: { id }, data, include });
+    }
+    const warehouseId = await stockRepository.defaultWarehouseId();
+    return prisma.$transaction(async (tx) => {
+      await stockRepository.setStock(tx, { productId, variantId: id, warehouseId, stock });
+      return tx.productVariant.update({
+        where: { id },
+        data: { ...data, inventoryQuantity: stock },
+        include,
+      });
     });
   }
 
   async delete(id: string) {
-    return prisma.productVariant.delete({
-      where: { id },
-    });
+    return prisma.productVariant.delete({ where: { id } });
   }
 }
 

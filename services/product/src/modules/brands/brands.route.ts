@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { brandsController } from './brands.controller';
-import { authenticate, requireAdminOrSeller, optionalAuth } from '../../middleware';
-import { validate } from '../../utils/validate';
+import { authenticate, requireAdmin, optionalAuth } from '../../middleware';
+import { validate, validateId } from '../../utils/validate';
 import { createBrandSchema, updateBrandSchema } from './brands.validator';
 
 const router = Router();
@@ -57,7 +57,7 @@ router.get('/slug/:slug', optionalAuth, brandsController.getBrandBySlug);
  *       404:
  *         description: Brand not found
  */
-router.get('/:id', optionalAuth, brandsController.getBrandById);
+router.get('/:id', validateId(), optionalAuth, brandsController.getBrandById);
 
 /**
  * @swagger
@@ -85,7 +85,7 @@ router.get('/:id', optionalAuth, brandsController.getBrandById);
  *       403:
  *         description: Forbidden
  */
-router.post('/', authenticate, requireAdminOrSeller, validate(createBrandSchema), brandsController.createBrand);
+router.post('/', authenticate, requireAdmin, validate(createBrandSchema), brandsController.createBrand);
 
 /**
  * @swagger
@@ -119,7 +119,7 @@ router.post('/', authenticate, requireAdminOrSeller, validate(createBrandSchema)
  *       404:
  *         description: Brand not found
  */
-router.put('/:id', authenticate, requireAdminOrSeller, validate(updateBrandSchema), brandsController.updateBrand);
+router.put('/:id', authenticate, requireAdmin, validateId(), validate(updateBrandSchema), brandsController.updateBrand);
 
 /**
  * @swagger
@@ -141,6 +141,6 @@ router.put('/:id', authenticate, requireAdminOrSeller, validate(updateBrandSchem
  *       404:
  *         description: Brand not found
  */
-router.delete('/:id', authenticate, requireAdminOrSeller, brandsController.deleteBrand);
+router.delete('/:id', authenticate, requireAdmin, validateId(), brandsController.deleteBrand);
 
 export default router;

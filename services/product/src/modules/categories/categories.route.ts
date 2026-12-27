@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { categoriesController } from './categories.controller';
-import { authenticate, requireAdminOrSeller, optionalAuth } from '../../middleware';
-import { validate } from '../../utils/validate';
+import { authenticate, requireAdmin, optionalAuth } from '../../middleware';
+import { validate, validateId } from '../../utils/validate';
 import { createCategorySchema, updateCategorySchema } from './categories.validator';
 
 const router = Router();
@@ -70,7 +70,7 @@ router.get('/slug/:slug', optionalAuth, categoriesController.getCategoryBySlug);
  *       404:
  *         description: Category not found
  */
-router.get('/:id', optionalAuth, categoriesController.getCategoryById);
+router.get('/:id', validateId(), optionalAuth, categoriesController.getCategoryById);
 
 /**
  * @swagger
@@ -98,7 +98,7 @@ router.get('/:id', optionalAuth, categoriesController.getCategoryById);
  *       403:
  *         description: Forbidden
  */
-router.post('/', authenticate, requireAdminOrSeller, validate(createCategorySchema), categoriesController.createCategory);
+router.post('/', authenticate, requireAdmin, validate(createCategorySchema), categoriesController.createCategory);
 
 /**
  * @swagger
@@ -132,7 +132,7 @@ router.post('/', authenticate, requireAdminOrSeller, validate(createCategorySche
  *       404:
  *         description: Category not found
  */
-router.put('/:id', authenticate, requireAdminOrSeller, validate(updateCategorySchema), categoriesController.updateCategory);
+router.put('/:id', authenticate, requireAdmin, validateId(), validate(updateCategorySchema), categoriesController.updateCategory);
 
 /**
  * @swagger
@@ -154,6 +154,6 @@ router.put('/:id', authenticate, requireAdminOrSeller, validate(updateCategorySc
  *       404:
  *         description: Category not found
  */
-router.delete('/:id', authenticate, requireAdminOrSeller, categoriesController.deleteCategory);
+router.delete('/:id', authenticate, requireAdmin, validateId(), categoriesController.deleteCategory);
 
 export default router;

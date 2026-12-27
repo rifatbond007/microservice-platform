@@ -27,8 +27,8 @@ export interface InventoryResponse {
   };
 }
 
-export interface PaginatedInventoryResponse {
-  data: InventoryResponse[];
+export interface InventoryPage {
+  inventories: InventoryResponse[];
   pagination: {
     page: number;
     limit: number;
