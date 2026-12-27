@@ -4,12 +4,17 @@ import dotenv from 'dotenv';
 // PORT=3006 and RATE_LIMIT_MAX_REQUESTS=100 injected before config runs (no surface
 // found yet, but the symptom is clear: dotenv parsed the right values, but
 // process.env retained conflicting values). Override=true keeps .env authoritative.
-dotenv.config({ override: true });
+// A stray .env must never override real settings in production.
+dotenv.config({ override: process.env.NODE_ENV !== 'production' });
 
-const JWT_PLACEHOLDER = 'your-super-secret-jwt-key-change-in-production';
+// Same default as every other service, so tokens verify without any .env.
+const JWT_PLACEHOLDER = '__SETME_JWT_SECRET_IN_PROD__';
 const jwtSecret = process.env.JWT_SECRET || JWT_PLACEHOLDER;
 
-if (process.env.NODE_ENV === 'production' && jwtSecret === JWT_PLACEHOLDER) {
+const isPlaceholderSecret =
+  jwtSecret.startsWith('__SET') || jwtSecret.startsWith('your-') || jwtSecret === JWT_PLACEHOLDER;
+
+if (process.env.NODE_ENV === 'production' && isPlaceholderSecret) {
   throw new Error(
     'JWT_SECRET is not set. Refusing to start in production with the default secret — ' +
       'any caller could forge tokens.'
@@ -62,6 +67,7 @@ if (
 export const config = {
   port: parseInt(process.env.PORT || '3000', 10),
   nodeEnv: process.env.NODE_ENV || 'development',
+  trustProxy: parseInt(process.env.TRUST_PROXY || '0', 10),
 
   database: {
     url:
@@ -104,7 +110,7 @@ export const config = {
 
   rateLimit: {
     windowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS || '60000', 10),
-    maxRequests: parseInt(process.env.RATE_LIMIT_MAX_REQUESTS || '100', 10),
+    maxRequests: parseInt(process.env.RATE_LIMIT_MAX_REQUESTS || '600', 10),
   },
 
   interService: {

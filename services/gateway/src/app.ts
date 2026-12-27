@@ -14,7 +14,9 @@ import { isRedisAvailable } from './shared/redis/redis.client';
 export const createApp = (): Application => {
   const app = express();
 
-  app.set('trust proxy', 1);
+  // Number of proxies in front of the gateway. Trusting one that is not there
+  // lets clients pick their own IP and dodge every rate limit.
+  app.set('trust proxy', config.trustProxy);
   app.use(helmet());
 
   // CORS — single source of truth at the gateway.
@@ -68,7 +70,12 @@ export const createApp = (): Application => {
       },
     })
   );
-  app.use(express.urlencoded({ extended: true }));
+
+  // Liveness: the process answers. Used by the container healthcheck, so a
+  // database outage does not get the gateway restarted.
+  app.get('/live', (_req: Request, res: Response) => {
+    res.json({ status: 'ok', service: 'gateway' });
+  });
 
   // /health is exempt from rate-limit so container healthchecks stay cheap.
   // Probes Postgres + Redis so k8s/lb probes reflect real readiness.
@@ -80,10 +87,10 @@ export const createApp = (): Application => {
       await prisma.$queryRaw`SELECT 1`;
       checks.database = { ok: true, latencyMs: Date.now() - startedAt };
     } catch (err) {
+      logger.error('Health check: database unreachable', { error: err instanceof Error ? err.message : String(err) });
       checks.database = {
         ok: false,
         latencyMs: Date.now() - startedAt,
-        error: err instanceof Error ? err.message : String(err),
       };
     }
 

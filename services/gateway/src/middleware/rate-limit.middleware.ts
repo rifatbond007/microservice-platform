@@ -20,7 +20,7 @@ const cleanExpiredEntries = () => {
   }
 };
 
-setInterval(cleanExpiredEntries, 60000);
+setInterval(cleanExpiredEntries, 60000).unref();
 
 export interface RateLimitOptions {
   windowMs?: number;
@@ -32,39 +32,31 @@ export const rateLimitMiddleware = (options: RateLimitOptions = {}) => {
   const {
     windowMs = config.rateLimit.windowMs,
     maxRequests = config.rateLimit.maxRequests,
-    keyGenerator = (req: Request) => {
-      const apiKey = req.headers['x-api-key'] as string;
-      if (apiKey) return `api_key:${apiKey}`;
-      return `ip:${req.ip}`;
-    },
+    // Per client across all paths. Never key on a client-supplied header: a
+    // fresh value would be a fresh allowance.
+    keyGenerator = (req: Request) => `ip:${req.ip}`,
   } = options;
 
   const windowSeconds = Math.ceil(windowMs / 1000);
 
   return async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const key = `rate_limit:${keyGenerator(req)}:${req.path}`;
+      const key = `rate_limit:${keyGenerator(req)}`;
       const endpoint = req.path;
       const redis = getRedis();
       const useRedis = redis && isRedisAvailable();
 
       if (useRedis) {
-        const current = await redis.get(key);
+        // One round trip, and atomic: concurrent requests cannot slip past.
+        const results = await redis.multi().incr(key).expire(key, windowSeconds, 'NX').exec();
+        const count = Number(results?.[0]?.[1] ?? 0);
 
-        if (current !== null) {
-          const requestCount = parseInt(current, 10);
-          
-          if (requestCount >= maxRequests) {
-            logger.warn(`Rate limit exceeded for key: ${key}, endpoint: ${endpoint}`);
-            throw new RateLimitError(`Too many requests. Limit: ${maxRequests} per ${windowSeconds}s`);
-          }
-
-          await redis.incr(key);
-        } else {
-          await redis.setex(key, windowSeconds, 1);
+        if (count > maxRequests) {
+          logger.warn(`Rate limit exceeded for key: ${key}, endpoint: ${endpoint}`);
+          throw new RateLimitError(`Too many requests. Limit: ${maxRequests} per ${windowSeconds}s`);
         }
 
-        const remaining = maxRequests - (parseInt((await redis.get(key)) || '0', 10));
+        const remaining = maxRequests - count;
         res.setHeader('X-RateLimit-Limit', maxRequests.toString());
         res.setHeader('X-RateLimit-Remaining', Math.max(0, remaining).toString());
         res.setHeader('X-RateLimit-Reset', (Date.now() + windowMs).toString());
@@ -94,34 +86,4 @@ export const rateLimitMiddleware = (options: RateLimitOptions = {}) => {
       next(error);
     }
   };
-};
-
-export const createRateLimitKey = (identifier: string, endpoint: string): string => {
-  return `rate_limit:${identifier}:${endpoint}`;
-};
-
-export const getRateLimitStatus = async (identifier: string, endpoint: string): Promise<{
-  current: number;
-  remaining: number;
-  resetTime: number;
-}> => {
-  const redis = getRedis();
-  const useRedis = redis && isRedisAvailable();
-  const key = createRateLimitKey(identifier, endpoint);
-
-  if (useRedis) {
-    const ttl = await redis.ttl(key);
-    const current = parseInt((await redis.get(key)) || '0', 10);
-    const remaining = Math.max(0, config.rateLimit.maxRequests - current);
-    const resetTime = Date.now() + (ttl > 0 ? ttl * 1000 : config.rateLimit.windowMs);
-
-    return { current, remaining, resetTime };
-  } else {
-    const entry = memoryStore.get(key);
-    const current = entry?.count || 0;
-    const remaining = Math.max(0, config.rateLimit.maxRequests - current);
-    const resetTime = entry?.resetTime || Date.now() + config.rateLimit.windowMs;
-
-    return { current, remaining, resetTime };
-  }
 };

@@ -99,6 +99,8 @@ export const defaultRoutes: ServiceRoute[] = [
   { path: '/api/v1/payments', method: 'ALL', targetService: 'payment', authRequired: true },
   // Webhooks bypass auth; signature verified upstream.
   { path: '/api/v1/webhooks', method: 'ALL', targetService: 'payment', authRequired: false },
+  // Reading a product's reviews is public. Must stay before /users: first match wins.
+  { path: '/api/v1/users/me/reviews/product', method: 'ALL', targetService: 'user', authRequired: false },
   // Users (profiles, addresses, wishlists, reviews) — auth required.
   { path: '/api/v1/users', method: 'ALL', targetService: 'user', authRequired: true },
   // Sellers — user-service is the entry point (passthrough to auth).
@@ -113,6 +115,8 @@ export const defaultRoutes: ServiceRoute[] = [
   { path: '/api/v1/notifications', method: 'ALL', targetService: 'notification', authRequired: true },
   // Search reads are public; only /search/click needs auth (gated inside the service).
   { path: '/api/v1/search', method: 'ALL', targetService: 'search', authRequired: false },
+  // Must stay before /admin: first match wins.
+  { path: '/api/v1/admin/settings/public', method: 'ALL', targetService: 'admin', authRequired: false },
   // Admin — role enforcement (requireAdmin) happens inside the admin service.
   { path: '/api/v1/admin', method: 'ALL', targetService: 'admin', authRequired: true },
 ];
@@ -127,6 +131,13 @@ export const proxyRequest = (serviceName: keyof typeof config.services) => {
     
     logger.debug(`Proxying ${req.method} ${req.path} to ${targetUrl}`);
     
+    // Identity and trust headers are only ever set here. Anything the client
+    // sent under these names would otherwise be signed and believed upstream.
+    for (const header of Object.keys(req.headers)) {
+      if (/^x-(user|internal|inter-service)-/.test(header)) delete req.headers[header];
+    }
+
+    req.headers['x-request-id'] = (req as Request & { id?: string }).id ?? '';
     req.headers['x-forwarded-for'] = req.ip || '';
     req.headers['x-original-method'] = req.method;
     req.headers['x-original-path'] = req.path;

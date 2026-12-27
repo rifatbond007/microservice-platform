@@ -38,7 +38,7 @@ export const swaggerSpec = swaggerJsdoc({
       },
     },
   },
-  apis: ['./src/modules/**/*.ts', './src/routes/*.ts'],
+  apis: ['./src/modules/**/*.ts', './src/routes/*.ts', './dist/modules/**/*.js', './dist/routes/*.js'],
 });
 
 /**
