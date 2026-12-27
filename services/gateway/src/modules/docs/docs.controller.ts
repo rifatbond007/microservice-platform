@@ -79,6 +79,12 @@ export const docsProxyHandler = (req: Request, res: Response, next: NextFunction
     });
     return;
   }
+  // Swagger UI loads its assets relative to the page, so it needs the slash.
+  if (req.originalUrl.split('?')[0] === entry.url) {
+    res.redirect(`${entry.url}/`);
+    return;
+  }
+  req.url = `/api/docs${req.url}`;
   // Build the upstream target from the configured service URL.
   const upstream = config.services[entry.serviceName as keyof typeof config.services];
   if (!upstream) {

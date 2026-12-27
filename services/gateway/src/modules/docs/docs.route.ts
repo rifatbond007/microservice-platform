@@ -4,6 +4,6 @@ import { docsIndexHandler, docsProxyHandler } from './docs.controller';
 const router = Router();
 
 router.get('/', docsIndexHandler);
-router.get('/:name', docsProxyHandler);
+router.use('/:name', docsProxyHandler);
 
 export default router;
