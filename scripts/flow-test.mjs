@@ -247,6 +247,30 @@ await step('the admin dashboard has every figure', async () => {
   assert.deepEqual(stats.unavailable ?? [], []);
   assert.ok(stats.users.total >= 4 && stats.products.total >= 1 && stats.orders.revenue > 0);
 });
+await step('a deactivated product stays in the admin list and can be reactivated', async () => {
+  const path = `/admin/products/${product.id}/active`;
+  await ok('PATCH', path, { token: admin.token });
+  await refused(404, 'GET', `/products/${product.id}`);
+  const { products } = await ok('GET', '/admin/products?limit=100', { token: admin.token });
+  assert.equal(products.find((p) => p.id === product.id)?.isActive, false);
+  await ok('PATCH', path, { token: admin.token });
+  await ok('GET', `/products/${product.id}`);
+});
+await step('clearing an optional address field removes it', async () => {
+  const address = await ok('POST', '/users/me/addresses', { token: buyer.token, body: { firstName: 'Bea', lastName: 'Flow', addressLine1: '1 Main St', city: 'Austin', state: 'TX', postalCode: '78701', country: 'US', phone: '555' } });
+  const updated = await ok('PUT', `/users/me/addresses/${address.id}`, { token: buyer.token, body: { phone: null } });
+  assert.equal(updated.phone, null);
+});
+await step('public reviews do not reveal accounts or orders', async () => {
+  const { reviews } = await ok('GET', `/users/me/reviews/product/${product.id}`);
+  assert.ok(reviews.length > 0 && reviews.every((r) => !('userId' in r) && !('orderId' in r)));
+});
+await step('a disabled account loses its cart too', async () => {
+  const guest = await register('guest');
+  await ok('POST', '/carts/init', { token: guest.token });
+  await ok('PUT', `/admin/users/${guest.id}`, { token: admin.token, body: { isActive: false } });
+  await eventually('the cart is refused', async () => (await call('GET', '/carts', { token: guest.token })).status === 401);
+});
 await step('admin settings round-trip', async () => {
   await ok('PUT', '/admin/settings', {
     token: admin.token,
