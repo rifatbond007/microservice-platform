@@ -186,6 +186,9 @@ jobs:
 
       - name: Run the shopping flow end to end
         run: node scripts/flow-test.mjs
+        env:
+          # For auth's promote-admin script, which the test runs directly.
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5433/ecommerce?schema=auth
 
       - name: Service logs
         if: failure()
