@@ -3,9 +3,17 @@ name: CI
 on:
   push:
     branches: [main, master]
+    tags: ['v*']
   pull_request:
     branches: [main, master]
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   NODE_VERSION: '20'
@@ -34,19 +42,8 @@ jobs:
           cache: 'npm'
       - run: npm ci
 
-      # Each service now generates its Prisma client into its own
-      # services/<svc>/node_modules/.prisma/<svc> directory (see the
-      # `output` block in each prisma/schema.prisma) so the previous
-      # "last writer wins" hoisting gotcha is gone. Build services in any
-      # order — each build step still regenerates its own client first as
-      # belt-and-braces in case the schema was edited since install.
-      - name: Build (typecheck) all services
-        run: |
-          for svc in admin auth cart gateway notification order payment product search user; do
-            echo "=== generate + build $svc ==="
-            (cd services/$svc && npx prisma generate) || exit 1
-            npm run build --workspace=services/$svc || exit 1
-          done
+      # npm ci already built the shared packages and generated every Prisma client.
+      - run: npm run build --workspaces --if-present
 
   test:
     name: Test
@@ -87,27 +84,8 @@ jobs:
         env:
           PGPASSWORD: postgres
 
-      # Each service's `npm run prisma:generate` writes to its own
-      # services/<svc>/node_modules/.prisma/<svc>, so we generate them
-      # individually in any order — no more workspace-wide hoisting
-      # issue. The matching `prisma db push` immediately below uses the
-      # freshly-generated client.
-      - name: Generate Prisma clients
-        run: |
-          for svc in admin auth cart gateway notification order payment product search user; do
-            echo "=== generate $svc ==="
-            (cd services/$svc && npm run prisma:generate) || exit 1
-          done
-
       - name: Push Prisma schemas
-        run: |
-          for pair in auth=auth gateway=gateway user=user_service product=product_service cart=cart_service order=order_schema payment=payment_service notification=notification_service search=search_service admin=admin_service; do
-            name="${pair%%=*}"
-            schema="${pair#*=}"
-            echo "=== $name (schema: $schema) ==="
-            DATABASE_URL="postgresql://postgres:postgres@localhost:5432/ecommerce?schema=$schema" \
-              npx --prefix services/$name prisma db push --accept-data-loss 2>&1 | tail -5
-          done
+        run: DATABASE_BASE_URL=postgresql://postgres:postgres@localhost:5432/ecommerce bash scripts/db-push.sh
 
       - name: Run tests
         run: npm run test --workspaces --if-present
@@ -130,6 +108,7 @@ jobs:
           cache: 'npm'
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
+      - run: npm run lint
       - run: npm run build
 
   api-test:
@@ -174,17 +153,7 @@ jobs:
       - name: Init DB + Prisma
         run: |
           PGPASSWORD=postgres psql -h localhost -p 5433 -U postgres -d ecommerce -f infra/postgres/init-scripts/init-schemas.sql
-          for svc in admin auth cart gateway notification order payment product search user; do
-            echo "=== generate $svc ==="
-            (cd services/$svc && npm run prisma:generate) || exit 1
-          done
-          for pair in auth=auth gateway=gateway user=user_service product=product_service cart=cart_service order=order_schema payment=payment_service notification=notification_service search=search_service admin=admin_service; do
-            name="${pair%%=*}"
-            schema="${pair#*=}"
-            echo "=== $name (schema: $schema) ==="
-            DATABASE_URL="postgresql://postgres:postgres@localhost:5433/ecommerce?schema=$schema" \
-              npx --prefix services/$name prisma db push --accept-data-loss 2>&1 | tail -3
-          done
+          DATABASE_BASE_URL=postgresql://postgres:postgres@localhost:5433/ecommerce bash scripts/db-push.sh
 
       - name: Start all services
         run: |
@@ -203,12 +172,33 @@ jobs:
             esac
             DATABASE_URL="postgresql://postgres:postgres@localhost:5433/ecommerce?schema=$schema" \
             REDIS_URL="redis://localhost:6379" \
-            npm run dev:$svc &
-            sleep 2
+            npm run dev:$svc > "/tmp/$svc.log" 2>&1 &
           done
-          sleep 10
+          for port in $(seq 3000 3009); do
+            timeout 120 bash -c "until curl -sf http://localhost:$port/live >/dev/null; do sleep 1; done" \
+              || { echo "port $port never came up"; tail -n 40 /tmp/*.log; exit 1; }
+          done
 
       - name: Run API test suite
         run: bash scripts/api-test.sh
         env:
           BASE_URL: http://localhost:3000
+
+      - name: Run the shopping flow end to end
+        run: node scripts/flow-test.mjs
+
+      - name: Service logs
+        if: failure()
+        run: tail -n 80 /tmp/*.log
+
+  # Pull requests only prove the images build. Pushes to main and v* tags
+  # publish them to ghcr.io once everything above is green.
+  images:
+    name: Images
+    needs: [lint, typecheck, test, frontend, api-test]
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/images.yml
+    with:
+      push: ${{ github.event_name == 'push' }}
