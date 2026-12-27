@@ -3,7 +3,8 @@ import dotenv from 'dotenv';
 // Force .env to override anything in process.env. Same fix as the gateway,
 // auth, and the rest of the services — see PUKU.md "ts-node-dev env-collision
 // gotcha".
-dotenv.config({ override: true });
+// A stray .env must never override real settings in production.
+dotenv.config({ override: process.env.NODE_ENV !== 'production' });
 
 
 // Fail-fast: refuse to boot in production without a real JWT_SECRET.
@@ -97,6 +98,10 @@ export const config = {
   notificationService: {
     url: process.env.NOTIFICATION_SERVICE_URL || 'http://localhost:3007',
   },
+
+  // No real provider is integrated. Outside production the mock is always on;
+  // in production it must be enabled on purpose (demo deployments only).
+  allowMockPayments: !isProd || process.env.ALLOW_MOCK_PAYMENTS === 'true',
 
   stripe: {
     secretKey: process.env.STRIPE_SECRET_KEY || '',

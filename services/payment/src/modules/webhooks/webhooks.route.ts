@@ -36,25 +36,4 @@ const router = Router();
  */
 router.post('/stripe', rawBodyJson, verifyStripeSignature, webhooksController.handleStripeWebhook);
 
-/**
- * @swagger
- * /webhooks/generic:
- *   post:
- *     summary: Generic webhook endpoint
- *     tags: [Webhooks]
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             description: Arbitrary webhook payload
- *     responses:
- *       200:
- *         description: Webhook processed successfully
- *       400:
- *         description: Invalid payload
- */
-router.post('/generic', webhooksController.handleGenericWebhook);
-
 export default router;

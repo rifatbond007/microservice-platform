@@ -24,7 +24,7 @@ export function rawBodyJson(req: Request, _res: Response, next: NextFunction): v
 }
 
 /**
- * Verifies Stripe signature if a secret is configured. Mounted on the /stripe route only.
+ * Verifies the Stripe signature; rejects when no secret is configured. Mounted on the /stripe route only.
  */
 export function verifyStripeSignature(req: Request, _res: Response, next: NextFunction): void {
   try {

@@ -36,8 +36,7 @@ export const createApp = (): Express => {
   // Webhooks must NOT be parsed by express.json() — Stripe signature
   // verification needs the raw body. Mounted at /api/v1/webhooks on the
   // gateway, and the inner rawBodyJson middleware captures the bytes.
-  // The inter-service verifier middleware allow-lists /api/v1/webhooks/*
-  // so Stripe can hit /stripe without an HMAC.
+  // Mounted before verifyInterService: Stripe signs its own requests.
   app.use('/api/v1/webhooks', webhooksRoutes);
 
   // Capture raw body bytes for inter-service HMAC verification on the
@@ -50,12 +49,10 @@ export const createApp = (): Express => {
       },
     })
   );
-  app.use(express.urlencoded({ extended: true }));
 
   app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 
-  // Gate every /api/v1/* request on a valid inter-service HMAC. The
-  // middleware allow-lists /api/v1/webhooks/* internally.
+  // Gate every other /api/v1/* request on a valid inter-service HMAC.
   app.use('/api/v1', verifyInterService, routes);
 
   app.use(notFoundHandler);
