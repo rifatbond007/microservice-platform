@@ -5,15 +5,13 @@ export const addToCartSchema = z.object({
     cartId: z.string().uuid('Invalid cart ID'),
     productId: z.string().uuid('Invalid product ID'),
     variantId: z.string().uuid().optional(),
-    quantity: z.number().int().positive('Quantity must be a positive integer'),
-    unitPrice: z.number().positive('Unit price must be positive'),
+    quantity: z.number().int().positive('Quantity must be a positive integer').max(999),
   }),
 });
 
 export const updateCartItemSchema = z.object({
   body: z.object({
-    quantity: z.number().int().min(0, 'Quantity must be 0 or more'),
-    unitPrice: z.number().positive('Unit price must be positive'),
+    quantity: z.number().int().min(0, 'Quantity must be 0 or more').max(999),
   }),
 });
 
@@ -31,7 +29,7 @@ export const applyCouponSchema = z.object({
 
 export const cartIdSchema = z.object({
   params: z.object({
-    id: z.string().uuid('Invalid cart ID'),
+    cartId: z.string().uuid('Invalid cart ID'),
   }),
 });
 

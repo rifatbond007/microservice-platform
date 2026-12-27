@@ -30,7 +30,7 @@
         "./*"
       ],
       "@prisma/cart": [
-        "../node_modules/.prisma/cart"
+        "../node_modules/@prisma/cart"
       ]
     }
   },

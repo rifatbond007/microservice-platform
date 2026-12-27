@@ -9,7 +9,7 @@ module.exports = {
   ],
   coverageDirectory: 'coverage',
   moduleNameMapper: {
-    '^@prisma/cart$': '<rootDir>/node_modules/.prisma/cart',
+    '^@prisma/cart$': '<rootDir>/node_modules/@prisma/cart',
   },
   transform: {
     '^.+\\.ts$': ['ts-jest', {

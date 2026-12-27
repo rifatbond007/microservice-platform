@@ -3,7 +3,7 @@ import { config } from '../config';
 
 export const interService = createInterService(config.interService);
 
-export const { signRequest, buildSignedHeaders, verifyInterServiceSignature } = interService;
+export const { signRequest, buildSignedHeaders, buildServiceRequest, verifyInterServiceSignature } = interService;
 
 export { sha256Hex } from '@ecommerce/inter-service';
 export type {

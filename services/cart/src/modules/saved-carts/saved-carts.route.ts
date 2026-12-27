@@ -60,10 +60,14 @@ router.get('/:id', authenticate, validateParams(savedCartIdSchema), savedCartsCo
  *         application/json:
  *           schema:
  *             type: object
- *             required: [name]
+ *             required: [name, cartId]
  *             properties:
  *               name:
  *                 type: string
+ *               cartId:
+ *                 type: string
+ *                 format: uuid
+ *                 description: The caller's cart to snapshot
  *     responses:
  *       201:
  *         description: Saved cart created successfully

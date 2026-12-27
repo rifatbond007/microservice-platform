@@ -14,6 +14,7 @@ export const errorHandler = (
       error: {
         code: err.errorCode,
         message: err.message,
+        ...(err.details !== undefined && { details: err.details }),
       },
     });
   }

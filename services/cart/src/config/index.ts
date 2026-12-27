@@ -5,7 +5,8 @@ import dotenv from 'dotenv';
 // injected before this config runs. Same fix as services/gateway/src/config/index.ts
 // and services/auth/src/config/index.ts — called out in PUKU.md "ts-node-dev
 // env-collision gotcha".
-dotenv.config({ override: true });
+// A stray .env must never override real settings in production.
+dotenv.config({ override: process.env.NODE_ENV !== 'production' });
 
 
 // Fail-fast: refuse to boot in production without a real JWT_SECRET.

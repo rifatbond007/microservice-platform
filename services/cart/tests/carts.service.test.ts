@@ -1,459 +1,196 @@
-import { describe, it, expect, beforeEach, jest } from '@jest/globals';
+import { NotFoundError } from '@ecommerce/common';
 
-const mockFindById = jest.fn();
-const mockFindBySessionId = jest.fn();
-const mockFindByUserId = jest.fn();
-const mockFindOrCreate = jest.fn();
-const mockCreate = jest.fn();
-const mockUpdate = jest.fn();
-const mockDelete = jest.fn();
-const mockClearItems = jest.fn();
-
-const mockCartItemFindById = jest.fn();
-const mockCartItemFindByCartAndProduct = jest.fn();
-const mockCartItemCreate = jest.fn();
-const mockCartItemUpdate = jest.fn();
-const mockCartItemDelete = jest.fn();
-
-
+const cartRepo: Record<string, jest.Mock> = {
+  findById: jest.fn(),
+  findByUserId: jest.fn(),
+  findOrCreate: jest.fn(),
+  update: jest.fn(),
+  delete: jest.fn(),
+  clearItems: jest.fn(),
+};
+const itemRepo: Record<string, jest.Mock> = {
+  findById: jest.fn(),
+  findByCartAndProduct: jest.fn(),
+  create: jest.fn(),
+  update: jest.fn(),
+  delete: jest.fn(),
+};
+const savedRepo: Record<string, jest.Mock> = {
+  findById: jest.fn(),
+  findByUserId: jest.fn(),
+  create: jest.fn(),
+  update: jest.fn(),
+  delete: jest.fn(),
+};
+const getUnitPrice = jest.fn();
+const getProductSummaries = jest.fn();
 
 jest.mock('../src/repositories', () => ({
-  cartRepository: {
-    findById: mockFindById,
-    findBySessionId: mockFindBySessionId,
-    findByUserId: mockFindByUserId,
-    findOrCreate: mockFindOrCreate,
-    create: mockCreate,
-    update: mockUpdate,
-    delete: mockDelete,
-    clearItems: mockClearItems,
-  },
-  cartItemRepository: {
-    findById: mockCartItemFindById,
-    findByCartAndProduct: mockCartItemFindByCartAndProduct,
-    create: mockCartItemCreate,
-    update: mockCartItemUpdate,
-    delete: mockCartItemDelete,
-  },
+  cartRepository: cartRepo,
+  cartItemRepository: itemRepo,
+  savedCartRepository: savedRepo,
 }));
-
-jest.mock('../src/lib/logger', () => ({
-  logger: {
-    info: jest.fn(),
-    error: jest.fn(),
-    warn: jest.fn(),
-  },
+jest.mock('../src/lib/product-client', () => ({
+  getUnitPrice: (...args: unknown[]) => getUnitPrice(...args),
+  getProductSummaries: (...args: unknown[]) => getProductSummaries(...args),
 }));
+jest.mock('../src/lib/logger', () => ({ logger: { info: jest.fn(), error: jest.fn(), warn: jest.fn() } }));
 
-const mockCart = {
-  id: 'cart-id-1',
-  sessionId: 'session-1',
-  userId: null,
-  currency: 'USD',
-  subtotal: 100.00,
-  taxTotal: 10.00,
-  shippingTotal: 0,
-  discountTotal: 0,
-  total: 110.00,
-  couponCode: null,
-  createdAt: new Date('2024-01-01'),
-  updatedAt: new Date('2024-01-01'),
-  items: [],
-};
+import { cartsService } from '../src/modules/carts/carts.service';
+import { savedCartsService } from '../src/modules/saved-carts/saved-carts.service';
 
-const mockCartWithItems = {
-  ...mockCart,
-  items: [
-    {
-      id: 'item-1',
-      cartId: 'cart-id-1',
-      productId: 'product-1',
-      variantId: null,
-      quantity: 2,
-      unitPrice: 50.00,
-      totalPrice: 100.00,
-      createdAt: new Date('2024-01-01'),
-      updatedAt: new Date('2024-01-01'),
-    },
-  ],
+const item = { id: 'item-1', cartId: 'cart-1', productId: 'p1', variantId: null, quantity: 2, unitPrice: '50.00', totalPrice: '100.00' };
+const cart = {
+  id: 'cart-1', userId: 'u1', sessionId: null, currency: 'USD', couponCode: null,
+  subtotal: '0', taxTotal: '0', shippingTotal: '0', discountTotal: '0', total: '0', items: [] as any[],
 };
+const full = { ...cart, items: [item] };
+
+beforeEach(() => {
+  jest.resetAllMocks();
+  getProductSummaries.mockResolvedValue(new Map());
+  getUnitPrice.mockResolvedValue(50);
+  cartRepo.update.mockImplementation(async (_id, data) => ({ ...full, ...data }));
+});
 
 describe('CartsService', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
+  it('returns the cart with names, images and stock', async () => {
+    cartRepo.findByUserId.mockResolvedValue(full);
+    getProductSummaries.mockResolvedValue(new Map([['p1', { name: 'Lamp', image: 'a.png', stock: 4 }]]));
+    const result = await cartsService.getCart('u1');
+    expect(result.items[0]).toMatchObject({ productName: 'Lamp', productImage: 'a.png', stock: 4, unitPrice: 50 });
   });
 
-  describe('getCart', () => {
-    it('should return cart by sessionId', async () => {
-      const { cartsService } = await import('../src/modules/carts/carts.service');
-      
-      mockFindBySessionId.mockResolvedValue(mockCartWithItems);
-
-      const result = await cartsService.getCart('session-1', undefined);
-
-      expect(result.id).toBe('cart-id-1');
-      expect(result.sessionId).toBe('session-1');
-      expect(mockFindBySessionId).toHaveBeenCalledWith('session-1');
-    });
-
-    it('should return cart by userId', async () => {
-      const { cartsService } = await import('../src/modules/carts/carts.service');
-      
-      mockFindByUserId.mockResolvedValue({ ...mockCartWithItems, userId: 'user-1' });
-
-      const result = await cartsService.getCart(undefined, 'user-1');
-
-      expect(result.id).toBe('cart-id-1');
-      expect(result.userId).toBe('user-1');
-      expect(mockFindByUserId).toHaveBeenCalledWith('user-1');
-    });
-
-    it('should throw NotFoundError if cart not found', async () => {
-      const { cartsService } = await import('../src/modules/carts/carts.service');
-      
-      mockFindBySessionId.mockResolvedValue(null);
-
-      await expect(cartsService.getCart('nonexistent-session', undefined))
-        .rejects.toThrow('Cart not found');
-    });
-
-    it('should throw NotFoundError if neither sessionId nor userId provided', async () => {
-      const { cartsService } = await import('../src/modules/carts/carts.service');
-
-      await expect(cartsService.getCart(undefined, undefined))
-        .rejects.toThrow('Cart not found');
-    });
+  it('still returns the cart when product data is missing', async () => {
+    cartRepo.findByUserId.mockResolvedValue(full);
+    const result = await cartsService.getCart('u1');
+    expect(result.items[0]).toMatchObject({ productName: null, productImage: null, stock: null });
   });
 
-  describe('getOrCreateCart', () => {
-    it('should create new cart with sessionId', async () => {
-      const { cartsService } = await import('../src/modules/carts/carts.service');
-      
-      mockFindOrCreate.mockResolvedValue(mockCart);
-
-      const result = await cartsService.getOrCreateCart('new-session', undefined);
-
-      expect(result.id).toBe('cart-id-1');
-      expect(mockFindOrCreate).toHaveBeenCalledWith({ sessionId: 'new-session', userId: undefined });
-    });
-
-    it('should create new cart with userId', async () => {
-      const { cartsService } = await import('../src/modules/carts/carts.service');
-      
-      mockFindOrCreate.mockResolvedValue(mockCart);
-
-      const result = await cartsService.getOrCreateCart(undefined, 'user-1');
-
-      expect(result.id).toBe('cart-id-1');
-      expect(mockFindOrCreate).toHaveBeenCalledWith({ sessionId: undefined, userId: 'user-1' });
-    });
+  it('answers 404 when the user has no cart', async () => {
+    cartRepo.findByUserId.mockResolvedValue(null);
+    await expect(cartsService.getCart('u1')).rejects.toThrow(NotFoundError);
   });
 
-  describe('addItem', () => {
-    it('should add new item to cart', async () => {
-      const { cartsService } = await import('../src/modules/carts/carts.service');
-      
-      mockFindById
-        .mockResolvedValueOnce(mockCart)  // first call in addItem
-        .mockResolvedValueOnce(mockCart)  // second call in recalculateCart
-        .mockResolvedValueOnce({         // third call after recalculate
-          ...mockCartWithItems,
-          subtotal: 150.00,
-          taxTotal: 15.00,
-          total: 165.00,
-        });
-      mockCartItemFindByCartAndProduct.mockResolvedValue(null);
-      mockCartItemCreate.mockResolvedValue({ id: 'new-item', productId: 'product-1' });
-
-      const result = await cartsService.addItem('cart-id-1', 'product-1', undefined, 1, 50.00);
-
-      expect(result.items).toHaveLength(1);
-      expect(mockCartItemCreate).toHaveBeenCalledWith({
-        cartId: 'cart-id-1',
-        productId: 'product-1',
-        variantId: undefined,
-        quantity: 1,
-        unitPrice: 50.00,
-        totalPrice: 50.00,
-      });
-    });
-
-    it('should update existing item quantity if product already in cart', async () => {
-      const { cartsService } = await import('../src/modules/carts/carts.service');
-      
-      mockFindById.mockResolvedValue(mockCartWithItems);
-      mockCartItemFindByCartAndProduct.mockResolvedValue({
-        id: 'item-1',
-        cartId: 'cart-id-1',
-        productId: 'product-1',
-        quantity: 2,
-        unitPrice: 50.00,
-      });
-      mockCartItemUpdate.mockResolvedValue({ id: 'item-1' });
-      mockFindById.mockResolvedValueOnce({
-        ...mockCartWithItems,
-        items: [{ ...mockCartWithItems.items[0], quantity: 3, totalPrice: 150.00 }],
-      });
-
-      const result = await cartsService.addItem('cart-id-1', 'product-1', undefined, 1, 50.00);
-
-      expect(mockCartItemUpdate).toHaveBeenCalledWith('item-1', {
-        quantity: 3,
-        unitPrice: 50.00,
-        totalPrice: 150.00,
-      });
-    });
-
-    it('should throw NotFoundError if cart does not exist', async () => {
-      const { cartsService } = await import('../src/modules/carts/carts.service');
-      
-      mockFindById.mockResolvedValue(null);
-
-      await expect(cartsService.addItem('nonexistent', 'product-1', undefined, 1, 50.00))
-        .rejects.toThrow('Cart not found');
-    });
+  it('creates a cart for the user', async () => {
+    cartRepo.findOrCreate.mockResolvedValue(cart);
+    expect((await cartsService.getOrCreateCart('u1')).id).toBe('cart-1');
+    expect(cartRepo.findOrCreate).toHaveBeenCalledWith({ userId: 'u1' });
   });
 
-  describe('updateItem', () => {
-    it('should update item quantity', async () => {
-      const { cartsService } = await import('../src/modules/carts/carts.service');
-      
-      mockFindById.mockResolvedValue(mockCartWithItems);
-      mockCartItemFindById.mockResolvedValue(mockCartWithItems.items[0]);
-      mockCartItemUpdate.mockResolvedValue({ id: 'item-1' });
-      mockFindById.mockResolvedValueOnce({
-        ...mockCartWithItems,
-        items: [{ ...mockCartWithItems.items[0], quantity: 5 }],
-      });
-
-      const result = await cartsService.updateItem('cart-id-1', 'item-1', 5, 50.00);
-
-      expect(mockCartItemUpdate).toHaveBeenCalledWith('item-1', {
-        quantity: 5,
-        unitPrice: 50.00,
-        totalPrice: 250.00,
-      });
-    });
-
-    it('should delete item if quantity is 0', async () => {
-      const { cartsService } = await import('../src/modules/carts/carts.service');
-      
-      mockFindById.mockResolvedValue(mockCartWithItems);
-      mockCartItemFindById.mockResolvedValue(mockCartWithItems.items[0]);
-      mockCartItemDelete.mockResolvedValue(undefined);
-      mockFindById.mockResolvedValueOnce({ ...mockCartWithItems, items: [] });
-
-      await cartsService.updateItem('cart-id-1', 'item-1', 0, 50.00);
-
-      expect(mockCartItemDelete).toHaveBeenCalledWith('item-1');
-    });
-
-    it('should throw NotFoundError if cart does not exist', async () => {
-      const { cartsService } = await import('../src/modules/carts/carts.service');
-      
-      mockFindById.mockResolvedValue(null);
-
-      await expect(cartsService.updateItem('nonexistent', 'item-1', 5, 50.00))
-        .rejects.toThrow('Cart not found');
-    });
-
-    it('should throw NotFoundError if item does not belong to cart', async () => {
-      const { cartsService } = await import('../src/modules/carts/carts.service');
-      
-      mockFindById.mockResolvedValue(mockCartWithItems);
-      mockCartItemFindById.mockResolvedValue({ ...mockCartWithItems.items[0], cartId: 'different-cart' });
-
-      await expect(cartsService.updateItem('cart-id-1', 'item-1', 5, 50.00))
-        .rejects.toThrow('Cart item not found');
-    });
+  it('adds a new item at the product price and recalculates totals', async () => {
+    cartRepo.findById.mockResolvedValueOnce(cart).mockResolvedValueOnce(full);
+    itemRepo.findByCartAndProduct.mockResolvedValue(null);
+    const result = await cartsService.addItem('u1', 'cart-1', 'p1', undefined, 2);
+    expect(itemRepo.create).toHaveBeenCalledWith(expect.objectContaining({ unitPrice: 50, totalPrice: 100, quantity: 2 }));
+    expect(result).toMatchObject({ subtotal: 100, taxTotal: 10, total: 110 });
   });
 
-  describe('removeItem', () => {
-    it('should remove item from cart', async () => {
-      const { cartsService } = await import('../src/modules/carts/carts.service');
-      
-      mockFindById
-        .mockResolvedValueOnce(mockCartWithItems)  // first call in removeItem
-        .mockResolvedValueOnce(mockCartWithItems)  // second call in recalculateCart
-        .mockResolvedValueOnce({ ...mockCartWithItems, items: [] });  // third call after recalculate
-      mockCartItemFindById.mockResolvedValue(mockCartWithItems.items[0]);
-      mockCartItemDelete.mockResolvedValue(undefined);
-
-      const result = await cartsService.removeItem('cart-id-1', 'item-1');
-
-      expect(mockCartItemDelete).toHaveBeenCalledWith('item-1');
-      expect(result.items).toHaveLength(0);
-    });
-
-    it('should throw NotFoundError if cart does not exist', async () => {
-      const { cartsService } = await import('../src/modules/carts/carts.service');
-      
-      mockFindById.mockResolvedValue(null);
-
-      await expect(cartsService.removeItem('nonexistent', 'item-1'))
-        .rejects.toThrow('Cart not found');
-    });
-
-    it('should throw NotFoundError if item does not belong to cart', async () => {
-      const { cartsService } = await import('../src/modules/carts/carts.service');
-      
-      mockFindById.mockResolvedValue(mockCartWithItems);
-      mockCartItemFindById.mockResolvedValue({ ...mockCartWithItems.items[0], cartId: 'different-cart' });
-
-      await expect(cartsService.removeItem('cart-id-1', 'item-1'))
-        .rejects.toThrow('Cart item not found');
-    });
+  it('merges into an existing line and re-prices it', async () => {
+    getUnitPrice.mockResolvedValue(19.99);
+    cartRepo.findById.mockResolvedValue(full);
+    itemRepo.findByCartAndProduct.mockResolvedValue(item);
+    await cartsService.addItem('u1', 'cart-1', 'p1', undefined, 1);
+    expect(itemRepo.update).toHaveBeenCalledWith('item-1', { quantity: 3, unitPrice: 19.99, totalPrice: 59.97 });
+    expect(itemRepo.create).not.toHaveBeenCalled();
   });
 
-  describe('clearCart', () => {
-    it('should clear all items from cart', async () => {
-      const { cartsService } = await import('../src/modules/carts/carts.service');
-      
-      mockFindById
-        .mockResolvedValueOnce(mockCartWithItems)
-        .mockResolvedValueOnce({ ...mockCart, items: [], subtotal: 0, taxTotal: 0, total: 0 });
-      mockClearItems.mockResolvedValue(undefined);
-      mockUpdate.mockResolvedValue({ ...mockCart, subtotal: 0, taxTotal: 0, total: 0 });
-
-      const result = await cartsService.clearCart('cart-id-1');
-
-      expect(mockClearItems).toHaveBeenCalledWith('cart-id-1');
-      expect(result.items).toHaveLength(0);
-      expect(result.total).toBe(0);
-    });
-
-    it('should throw NotFoundError if cart does not exist', async () => {
-      const { cartsService } = await import('../src/modules/carts/carts.service');
-      
-      mockFindById.mockResolvedValue(null);
-
-      await expect(cartsService.clearCart('nonexistent'))
-        .rejects.toThrow('Cart not found');
-    });
+  it('does not add a product that no longer exists', async () => {
+    cartRepo.findById.mockResolvedValue(cart);
+    getUnitPrice.mockRejectedValue(new NotFoundError('Product'));
+    await expect(cartsService.addItem('u1', 'cart-1', 'p1', undefined, 1)).rejects.toThrow('Product not found');
+    expect(itemRepo.create).not.toHaveBeenCalled();
   });
 
-  describe('applyCoupon', () => {
-    it('should apply coupon code to cart', async () => {
-      const { cartsService } = await import('../src/modules/carts/carts.service');
-      
-      mockFindById
-        .mockResolvedValueOnce(mockCart)
-        .mockResolvedValueOnce({ ...mockCart, couponCode: 'SAVE10' });
-      mockUpdate.mockResolvedValue({ ...mockCart, couponCode: 'SAVE10' });
-
-      const result = await cartsService.applyCoupon('cart-id-1', 'SAVE10');
-
-      expect(mockUpdate).toHaveBeenCalledWith('cart-id-1', { couponCode: 'SAVE10' });
-      expect(result.couponCode).toBe('SAVE10');
-    });
-
-    it('should throw NotFoundError if cart does not exist', async () => {
-      const { cartsService } = await import('../src/modules/carts/carts.service');
-      
-      mockFindById.mockResolvedValue(null);
-
-      await expect(cartsService.applyCoupon('nonexistent', 'SAVE10'))
-        .rejects.toThrow('Cart not found');
-    });
+  it('updates a quantity, and removes the line at zero', async () => {
+    cartRepo.findById.mockResolvedValue(full);
+    itemRepo.findById.mockResolvedValue(item);
+    await cartsService.updateItem('u1', 'cart-1', 'item-1', 3);
+    expect(itemRepo.update).toHaveBeenCalledWith('item-1', expect.objectContaining({ quantity: 3, totalPrice: 150 }));
+    await cartsService.updateItem('u1', 'cart-1', 'item-1', 0);
+    expect(itemRepo.delete).toHaveBeenCalledWith('item-1');
   });
 
-  describe('removeCoupon', () => {
-    it('should remove coupon from cart', async () => {
-      const { cartsService } = await import('../src/modules/carts/carts.service');
-      
-      mockFindById
-        .mockResolvedValueOnce({ ...mockCart, couponCode: 'SAVE10' })
-        .mockResolvedValueOnce({ ...mockCart, couponCode: null });
-      mockUpdate.mockResolvedValue({ ...mockCart, couponCode: null });
-
-      const result = await cartsService.removeCoupon('cart-id-1');
-
-      expect(mockUpdate).toHaveBeenCalledWith('cart-id-1', { couponCode: undefined });
-      expect(result.couponCode).toBeNull();
-    });
-
-    it('should throw NotFoundError if cart does not exist', async () => {
-      const { cartsService } = await import('../src/modules/carts/carts.service');
-      
-      mockFindById.mockResolvedValue(null);
-
-      await expect(cartsService.removeCoupon('nonexistent'))
-        .rejects.toThrow('Cart not found');
-    });
+  it("refuses another cart's item", async () => {
+    cartRepo.findById.mockResolvedValue(full);
+    itemRepo.findById.mockResolvedValue({ ...item, cartId: 'cart-2' });
+    await expect(cartsService.updateItem('u1', 'cart-1', 'item-1', 1)).rejects.toThrow('Cart item not found');
+    await expect(cartsService.removeItem('u1', 'cart-1', 'item-1')).rejects.toThrow('Cart item not found');
+    expect(itemRepo.delete).not.toHaveBeenCalled();
   });
 
-  describe('deleteCart', () => {
-    it('should delete entire cart', async () => {
-      const { cartsService } = await import('../src/modules/carts/carts.service');
-      
-      mockFindById.mockResolvedValue(mockCart);
-      mockDelete.mockResolvedValue(undefined);
-
-      await expect(cartsService.deleteCart('cart-id-1')).resolves.not.toThrow();
-      expect(mockDelete).toHaveBeenCalledWith('cart-id-1');
-    });
-
-    it('should throw NotFoundError if cart does not exist', async () => {
-      const { cartsService } = await import('../src/modules/carts/carts.service');
-      
-      mockFindById.mockResolvedValue(null);
-
-      await expect(cartsService.deleteCart('nonexistent'))
-        .rejects.toThrow('Cart not found');
-    });
+  it('removes an item, clears and deletes', async () => {
+    cartRepo.findById.mockResolvedValue(full);
+    itemRepo.findById.mockResolvedValue(item);
+    await cartsService.removeItem('u1', 'cart-1', 'item-1');
+    expect(itemRepo.delete).toHaveBeenCalledWith('item-1');
+    await cartsService.clearCart('u1', 'cart-1');
+    expect(cartRepo.clearItems).toHaveBeenCalledWith('cart-1');
+    await cartsService.deleteCart('u1', 'cart-1');
+    expect(cartRepo.delete).toHaveBeenCalledWith('cart-1');
   });
 
-  describe('recalculateCart (tested via addItem)', () => {
-    it('should recalculate cart totals when adding item', async () => {
-      const { cartsService } = await import('../src/modules/carts/carts.service');
-      
-      const cartWithItems = {
-        ...mockCart,
-        items: [
-          { id: 'item-1', totalPrice: 100.00 },
-          { id: 'item-2', totalPrice: 50.00 },
-        ],
-        shippingTotal: 10.00,
-        discountTotal: 5.00,
-      };
-      
-      mockFindById
-        .mockResolvedValueOnce(cartWithItems)  // first call in addItem
-        .mockResolvedValueOnce(cartWithItems)   // second call in recalculateCart
-        .mockResolvedValueOnce(cartWithItems); // third call after recalculate
-      mockCartItemFindByCartAndProduct.mockResolvedValue(null);
-      mockCartItemCreate.mockResolvedValue({ id: 'new-item' });
-
-      await cartsService.addItem('cart-id-1', 'new-product', undefined, 1, 25.00);
-
-      expect(mockUpdate).toHaveBeenCalled();
+  it('rejects every coupon and stores nothing', async () => {
+    cartRepo.findById.mockResolvedValue(full);
+    await expect(cartsService.applyCoupon('u1', 'cart-1', 'SAVE10')).rejects.toMatchObject({
+      statusCode: 400,
+      errorCode: 'COUPON_INVALID',
     });
+    expect(cartRepo.update).not.toHaveBeenCalled();
   });
 
-  describe('ISSUE: Hardcoded tax rate (tested via addItem)', () => {
-    it('should use 10% tax rate (ISSUE: hardcoded)', async () => {
-      const { cartsService } = await import('../src/modules/carts/carts.service');
-      
-      const cartWithNewItem = { 
-        ...mockCart, 
-        items: [{ id: 'item-1', totalPrice: 100.00 }],
-        shippingTotal: 0,
-        discountTotal: 0,
-      };
-      
-      mockFindById
-        .mockResolvedValueOnce(mockCart)  // first call in addItem (empty cart)
-        .mockResolvedValueOnce(cartWithNewItem)  // second call in recalculateCart (cart with item)
-        .mockResolvedValueOnce(cartWithNewItem); // third call after recalculate
-      mockCartItemFindByCartAndProduct.mockResolvedValue(null);
-      mockCartItemCreate.mockResolvedValue({ id: 'item-1' });
+  const operations: [string, () => Promise<unknown>][] = [
+    ['getCartById', () => cartsService.getCartById('intruder', 'cart-1')],
+    ['addItem', () => cartsService.addItem('intruder', 'cart-1', 'p1', undefined, 1)],
+    ['updateItem', () => cartsService.updateItem('intruder', 'cart-1', 'item-1', 1)],
+    ['removeItem', () => cartsService.removeItem('intruder', 'cart-1', 'item-1')],
+    ['clearCart', () => cartsService.clearCart('intruder', 'cart-1')],
+    ['applyCoupon', () => cartsService.applyCoupon('intruder', 'cart-1', 'X')],
+    ['removeCoupon', () => cartsService.removeCoupon('intruder', 'cart-1')],
+    ['deleteCart', () => cartsService.deleteCart('intruder', 'cart-1')],
+    ['save', () => savedCartsService.createSavedCart('intruder', 'mine', 'cart-1')],
+  ];
+  it.each(operations)("%s answers 404 for someone else's cart", async (_name, operation) => {
+    cartRepo.findById.mockResolvedValue(full);
+    await expect(operation()).rejects.toMatchObject({ statusCode: 404 });
+    for (const write of [cartRepo.update, cartRepo.delete, cartRepo.clearItems, itemRepo.create, itemRepo.update, itemRepo.delete, savedRepo.create]) {
+      expect(write).not.toHaveBeenCalled();
+    }
+  });
+});
 
-      await cartsService.addItem('cart-id-1', 'product-1', undefined, 1, 100.00);
+describe('SavedCartsService', () => {
+  const saved = { id: 's1', userId: 'u1', name: 'Later', originalCartId: 'cart-1', items: [{ productId: 'p1', quantity: 2, unitPrice: 50 }, { productId: 'p2', quantity: 1, unitPrice: 5 }] };
 
-      expect(mockUpdate).toHaveBeenCalledWith(
-        'cart-id-1',
-        expect.objectContaining({ taxTotal: 10.00 })
-      );
+  it('snapshots the cart and reports count and total', async () => {
+    cartRepo.findById.mockResolvedValue(full);
+    savedRepo.create.mockImplementation(async (data) => ({ id: 's1', ...data }));
+    const result = await savedCartsService.createSavedCart('u1', 'Later', 'cart-1');
+    expect(result).toMatchObject({ name: 'Later', itemCount: 2, total: 100, originalCartId: 'cart-1' });
+  });
+
+  it('refuses to save an empty cart', async () => {
+    cartRepo.findById.mockResolvedValue(cart);
+    await expect(savedCartsService.createSavedCart('u1', 'Later', 'cart-1')).rejects.toMatchObject({ statusCode: 400 });
+  });
+
+  it("hides another user's saved cart", async () => {
+    savedRepo.findById.mockResolvedValue(saved);
+    await expect(savedCartsService.restoreSavedCart('s1', 'intruder')).rejects.toMatchObject({ statusCode: 404 });
+    await expect(savedCartsService.deleteSavedCart('s1', 'intruder')).rejects.toMatchObject({ statusCode: 404 });
+  });
+
+  it('restores at current prices and skips withdrawn products', async () => {
+    savedRepo.findById.mockResolvedValue(saved);
+    cartRepo.findOrCreate.mockResolvedValue(cart);
+    cartRepo.findById.mockResolvedValue(cart);
+    itemRepo.findByCartAndProduct.mockResolvedValue(null);
+    getUnitPrice.mockImplementation(async (id) => {
+      if (id === 'p2') throw new NotFoundError('Product');
+      return 60;
     });
+    await savedCartsService.restoreSavedCart('s1', 'u1');
+    expect(itemRepo.create).toHaveBeenCalledTimes(1);
+    expect(itemRepo.create).toHaveBeenCalledWith(expect.objectContaining({ productId: 'p1', unitPrice: 60, totalPrice: 120 }));
   });
 });
