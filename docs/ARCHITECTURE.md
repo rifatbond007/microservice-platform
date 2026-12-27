@@ -35,7 +35,7 @@ The single source of truth for how the platform fits together. If this file disa
                                   + `product.events`)
 ```
 
-There is **no** `packages/` folder, no Lerna, no Turbo, no monorepo build orchestrator. It's plain npm workspaces over `services/*`. Do not add one without team discussion.
+Plain npm workspaces over `packages/*` and `services/*`, with no build orchestrator (Lerna, Turbo). Do not add one without team discussion.
 
 ## Services
 
@@ -47,7 +47,7 @@ There is **no** `packages/` folder, no Lerna, no Turbo, no monorepo build orches
 | 4 | product       | 3003 | `product_service`    | no            | Categories, brands, products, variants, inventory, warehouses |
 | 5 | cart          | 3004 | `cart_service`       | yes           | Active cart, saved carts |
 | 6 | order         | 3005 | `order_schema`       | yes           | Orders, items, status history, shipments, refunds, returns |
-| 7 | payment       | 3006 | `payment_service`    | yes           | Payments, refunds, Stripe webhooks + generic webhook endpoint |
+| 7 | payment       | 3006 | `payment_service`    | yes           | Payments, refunds, Stripe webhooks |
 | 8 | notification  | 3007 | `notification_service` | yes         | Preferences, notifications, email queue, templates |
 | 9 | search        | 3008 | `search_service`     | no            | Product search index (read-side), suggestions, trending, click log |
 | 10 | admin        | 3009 | `admin_service`      | yes (admin)   | Dashboard, manage users/products/orders/settings |
@@ -60,13 +60,15 @@ Source of truth: `services/gateway/src/modules/router/router.controller.ts` → 
 |------------------------------|------------------|------|
 | `/api/v1/auth`               | auth             | optional |
 | `/api/v1/users`              | user             | yes |
-| `/api/v1/sellers`, `/api/v1/seller` | user       | yes |
+| `/api/v1/users/me/reviews/product` | user       | no |
+| `/api/v1/sellers`            | user             | yes |
 | `/api/v1/products`, `/api/v1/categories`, `/api/v1/brands`, `/api/v1/variants`, `/api/v1/inventory` | product | optional |
 | `/api/v1/carts`, `/api/v1/saved-carts` | cart      | yes |
 | `/api/v1/orders`             | order            | yes |
 | `/api/v1/payments`           | payment          | yes |
 | `/api/v1/notifications`      | notification     | yes |
 | `/api/v1/search`             | search           | optional |
+| `/api/v1/admin/settings/public` | admin         | no |
 | `/api/v1/admin`              | admin            | yes |
 | `/api/v1/webhooks`           | payment          | no — verified by service |
 
@@ -105,7 +107,6 @@ Gateway exposes:
 
 - Sessions and refresh-token bookkeeping (auth service).
 - Per-service caching (cart, product detail, search suggestions) — TTLs are service-local; pick a sensible value and document it in the module that owns the cache.
-- Idempotency keys for payments.
 
 Key namespacing convention: `<service>:<entity>:<id>` (e.g., `cart:cart:<userId>`).
 
@@ -132,7 +133,7 @@ When you add an event, add it to this table first. Do not invent new exchanges.
 - **JWT access tokens** — HS256, 15-minute TTL, signed with `JWT_SECRET`.
 - **Refresh tokens** — 7-day TTL, signed with `JWT_REFRESH_SECRET`, persisted as `Session` rows in `auth.sessions`.
 - **Header** — `Authorization: Bearer <token>`.
-- The **gateway validates** the JWT, then forwards `x-user-id`, `x-user-email`, `x-user-role` to downstream services so they don't re-validate.
+- The **gateway validates** the JWT, then forwards `x-user-id`, `x-user-email`, `x-user-role` to downstream services. Each service resolves the user again through auth's `/auth/me` (cached for a few seconds), so a disabled account or changed role takes effect quickly.
 - **Failed logins** — `LoginAttempt` rows + a `lockedUntil` window on the user (auth-service implementation).
 
 Token refresh: `POST /api/v1/auth/refresh` (handled by auth service).
@@ -166,14 +167,12 @@ downstream service before any controller code runs.
   all 10 services. In production it MUST NOT be the placeholder value
   (`__SETME_INTER_SERVICE_SECRET_IN_PROD__`); services refuse to boot. Generate
   with `openssl rand -base64 48`.
-- **Rejection** — any failure throws `UnauthorizedError`, the global error
-  middleware serializes it to `{ success:false, error:{ code:"UNAUTHORIZED", ... } }`
+- **Rejection** — any failure throws a 401 `AppError`, the global error
+  middleware serializes it to `{ success:false, error:{ code:"INTER_SERVICE_SIGNATURE_INVALID", ... } }`
   with HTTP 401.
 - **Allow-list** — the payment service allow-lists `/api/v1/webhooks/*` so
   Stripe webhooks (which carry their own `stripe-signature` header) bypass the
-  HMAC check. The auth service allow-lists the public login/register/refresh
-  endpoints so the browser can reach them directly when the gateway is
-  bypassed in dev/e2e. No header skips the check.
+  HMAC check. Nothing else is exempt, and no header skips the check.
 - **Outbound signing** — services call each other directly, never through the
   gateway, using `buildServiceRequest(...)` from their own
   `src/lib/inter-service.ts`. It signs the exact path, query and body sent.
@@ -211,7 +210,6 @@ Every service throws `AppError(statusCode, errorCode, message[, details])`. Erro
 ```
 .
 ├── README.md                ← quick start + service table
-├── PUKU.md                  ← puku-cli session notes
 ├── AGENTS.md                ← agent-specific notes
 ├── CLAUDE.md                ← Claude Code specific notes
 ├── Makefile                 ← canonical command surface

@@ -83,7 +83,7 @@ The contract lives in `services/<name>/.env.example` per service. The Makefile's
 | `CORS_ORIGIN`                   | `http://localhost:5173` | gateway is the only CORS-enforcing layer |
 | `FRONTEND_URL`                  | `http://localhost:5173` | used for redirects + emails |
 | `TAX_RATE`                      | `0.10` | cart + order |
-| `ADMIN_EMAIL`                   | empty | read only by auth's `promote-admin` script; registering never grants admin |
+| `ADMIN_EMAIL`                   | empty | read only by auth's `promote-admin` script, which needs a verified email (`ALLOW_UNVERIFIED=true` skips that for an account you just registered); registering never grants admin |
 | `ALLOW_MOCK_PAYMENTS`           | `false` | payment only. In production checkout returns 503 unless this is `true` |
 | `STRIPE_SECRET_KEY`             | empty | not used to charge cards yet |
 | `STRIPE_WEBHOOK_SECRET`         | `whsec_replace_in_production` | required to verify signatures |

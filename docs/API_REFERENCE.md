@@ -21,9 +21,9 @@ Endpoints that require auth return `401 Unauthorized` when missing or invalid, `
 
 | Param        | Used for                          | Notes |
 |--------------|-----------------------------------|-------|
-| `limit`      | list endpoints                    | default `20`, max `100` |
-| `page`       | list endpoints                    | 1-based, paired with `limit` |
-| `sort`       | list endpoints                    | `<field>:<asc|desc>` |
+| `limit`      | list endpoints                    | default `20` (`10` for orders, payments and reviews), max `100` |
+| `page`       | list endpoints                    | 1-based, paired with `limit`; orders, payments and notifications take `offset` instead |
+| `sort`       | products, search                  | products: `newest`, `price_asc`, `price_desc`, `popular`, `rating`; search: `relevance`, `newest`, `price_asc`, `price_desc` |
 | `q`          | search endpoints                  | full-text query |
 | `categoryId` | product list                      | filter |
 | `brandId`    | product list                      | filter |
@@ -31,12 +31,12 @@ Endpoints that require auth return `401 Unauthorized` when missing or invalid, `
 ### Pagination
 
 ```json
-{ "success": true, "data": { "items": [...], "page": 2, "total": 123, "limit": 20 } }
+{ "success": true, "data": { "products": [...], "pagination": { "page": 2, "limit": 20, "total": 123, "totalPages": 7 } } }
 ```
 
 ### Idempotency
 
-For write endpoints that fan out to external systems (payment, order create), pass `Idempotency-Key: <uuid>`. The server keeps the response cached for 24h and returns the same response for replayed keys.
+There is no `Idempotency-Key` header. Submitting the same cart twice at once creates one order (the second gets `409`), and an order can only be paid once.
 
 ### Errors
 
@@ -45,13 +45,12 @@ For write endpoints that fan out to external systems (payment, order create), pa
   "success": false,
   "error": {
     "code": "VALIDATION_ERROR",
-    "message": "Email is required",
-    "details": { "field": "email" }
+    "message": "Email is required"
   }
 }
 ```
 
-Common codes: `VALIDATION_ERROR`, `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `RATE_LIMIT_EXCEEDED`, `INTERNAL_SERVER_ERROR`.
+Common codes: `VALIDATION_ERROR`, `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `RATE_LIMIT_EXCEEDED`, `INTERNAL_ERROR`.
 
 ## Auth flow
 
@@ -60,9 +59,11 @@ Client                  Gateway                Auth Service
   │ POST /api/v1/auth/login (email, password)             │
   ├──────────────────────►│ ───────────────────────────────►│
   │                       │                                │ bcrypt.verify, JWT mint
-  │                       │ ◄───────── { accessToken,      │
-  │ ◄──── { accessToken, refreshToken, user } ─────────── │
+  │                       │ ◄───────── { user, tokens }    │
+  │ ◄──── { user, tokens: { accessToken, refreshToken } } │
 ```
+
+Outside development, `register` returns only `{ user }`; tokens come from `login` once the email is verified.
 
 Subsequent calls:
 
@@ -88,7 +89,7 @@ On `401` from any request, the frontend's interceptor attempts a single refresh;
 
 ## Pagination and filters — product list
 
-`GET /api/v1/products?limit=20&page=1&categoryId=...&brandId=...&sort=createdAt:desc&minPrice=10&maxPrice=500`
+`GET /api/v1/products?limit=20&page=1&categoryId=...&brandId=...&sort=newest&minPrice=10&maxPrice=500`
 
 Response:
 
@@ -96,11 +97,8 @@ Response:
 {
   "success": true,
   "data": {
-    "items": [ { "id": "…", "name": "…", "price": 49.99, "images": ["…"] } ],
-    "page": 1,
-    "total": 123,
-    "limit": 20,
-    "hasMore": true
+    "products": [ { "id": "…", "name": "…", "basePrice": 49.99 } ],
+    "pagination": { "page": 1, "limit": 20, "total": 123, "totalPages": 7 }
   }
 }
 ```
@@ -108,12 +106,13 @@ Response:
 ## Cart → order flow
 
 ```
-1. POST /api/v1/carts                          → cart created/loaded
+1. POST /api/v1/carts/init                     → cart created/loaded
 2. POST /api/v1/carts/items                    → add product
-3. POST /api/v1/orders  { cartId, addressId }  → order created, cart flagged as checked-out
+3. POST /api/v1/orders  { cartId, shippingAddressId, billingAddressId }
+                                               → stock deducted, order created, cart cleared
 4. POST /api/v1/payments/process { orderId, paymentMethod }
-                                               → payment record created, status pending → succeeded/failed via webhook
-5. Stripe webhook → POST /api/v1/webhooks/stripe → payment status updated, events published
+                                               → mock provider settles at once: status completed or failed
+5. Payment publishes an event → order updates its own status
 ```
 
 ## Webhooks

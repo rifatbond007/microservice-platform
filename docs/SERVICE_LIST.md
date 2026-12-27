@@ -24,7 +24,7 @@ Anything else under `/api/v1/...` is forwarded per the routing table — see [AR
 
 | Method | Path                                | Auth | Purpose |
 |--------|-------------------------------------|------|---------|
-| POST   | `/api/v1/auth/register`             | no   | Create account (auto-promotes `ADMIN_EMAIL` to role `admin`) |
+| POST   | `/api/v1/auth/register`             | no   | Create account; tokens only once the email is verified (automatic in development) |
 | POST   | `/api/v1/auth/login`                | no   | Issue access + refresh tokens |
 | POST   | `/api/v1/auth/refresh`              | no   | Exchange refresh token for new pair |
 | POST   | `/api/v1/auth/logout`               | yes  | Revoke session row |
@@ -103,9 +103,9 @@ Anything else under `/api/v1/...` is forwarded per the routing table — see [AR
 | CRUD   | `/api/v1/brands/:id`                       | admin (write) |
 | CRUD   | `/api/v1/variants`                         | admin (write) |
 | CRUD   | `/api/v1/inventory`                        | admin (write) |
-| POST   | `/api/v1/inventory/adjust`                 | admin |
-| POST   | `/api/v1/inventory/reserve`                | internal |
-| POST   | `/api/v1/inventory/release`                | internal |
+| POST   | `/api/v1/inventory/:id/adjust`             | admin, seller (own products) |
+| POST   | `/api/v1/inventory/:id/reserve`            | admin, seller (own products) |
+| POST   | `/api/v1/inventory/:id/release`            | admin, seller (own products) |
 | CRUD   | `/api/v1/warehouses`                       | admin (write) |
 
 **Events published:** planned (`product.created`, `product.updated`, `product.deleted`, `product.inventory_changed`) — see [ARCHITECTURE.md](ARCHITECTURE.md#rabbitmq).
