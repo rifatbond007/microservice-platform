@@ -1,51 +1,31 @@
-import { Request, Response, NextFunction } from 'express';
+import { Response, NextFunction } from 'express';
 import { searchService } from './search.service';
 import { AuthenticatedRequest } from '../../middleware';
+import type { SearchQuery } from './search.validator';
 
 export class SearchController {
-  async search(req: Request, res: Response, next: NextFunction) {
+  async search(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
-      const q = (req.query.q as string) || '';
-      const category = req.query.category as string | undefined;
-      const minPrice = req.query.minPrice ? parseFloat(req.query.minPrice as string) : undefined;
-      const maxPrice = req.query.maxPrice ? parseFloat(req.query.maxPrice as string) : undefined;
-      const limit = parseInt(req.query.limit as string) || 20;
-      const offset = parseInt(req.query.offset as string) || 0;
-      const userId = (req as AuthenticatedRequest).user?.userId;
-
-      const result = await searchService.search(q, { category, minPrice, maxPrice, limit, offset, userId });
-
-      res.status(200).json({
-        success: true,
-        data: {
-          products: result.results,
-          pagination: { total: result.total, limit, offset },
-          categories: result.categories,
-        },
-      });
+      const data = await searchService.search(req.query as unknown as SearchQuery, req.user?.userId);
+      res.status(200).json({ success: true, data });
     } catch (error) {
       next(error);
     }
   }
 
-  async getSuggestions(req: Request, res: Response, next: NextFunction) {
+  async getSuggestions(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
-      const q = (req.query.q as string) || '';
-      const limit = parseInt(req.query.limit as string) || 5;
-
-      const result = await searchService.getSuggestions(q, limit);
-
-      res.status(200).json({ success: true, data: result.suggestions });
+      const { q, limit } = req.query as unknown as { q: string; limit: number };
+      res.status(200).json({ success: true, data: await searchService.getSuggestions(q, limit) });
     } catch (error) {
       next(error);
     }
   }
 
-  async getTrending(req: Request, res: Response, next: NextFunction) {
+  async getTrending(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
-      const limit = parseInt(req.query.limit as string) || 10;
-      const result = await searchService.getTrending(limit);
-      res.status(200).json({ success: true, data: result.trending });
+      const { limit } = req.query as unknown as { limit: number };
+      res.status(200).json({ success: true, data: await searchService.getTrending(limit) });
     } catch (error) {
       next(error);
     }
@@ -54,8 +34,8 @@ export class SearchController {
   async logClick(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
       const { productId, logId } = req.body;
-      await searchService.logClick(productId, logId);
-      res.status(200).json({ success: true });
+      await searchService.logClick(req.user!.userId, productId, logId);
+      res.status(200).json({ success: true, data: { recorded: Boolean(logId) } });
     } catch (error) {
       next(error);
     }

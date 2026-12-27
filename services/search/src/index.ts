@@ -2,24 +2,18 @@ import { createApp } from './app';
 import { config } from './config';
 import { logger } from './lib/logger';
 import { prisma } from './repositories/prisma.client';
-import { rabbitmqService } from './events/rabbitmq.service';
+import { eventBus } from './lib/events';
+import { subscribeToProductEvents } from './modules/search/product-events';
+import { startBackfill } from './modules/search/backfill';
 
 const startServer = async () => {
   try {
     await prisma.$connect();
 
-    // RabbitMQ is best-effort: search still works without it (queries return
-    // cached/stale index; publishers retry on their own).
-    try {
-      await rabbitmqService.connect();
-      if (rabbitmqService.isConnected()) {
-        await rabbitmqService.consumeProductEvents();
-      }
-    } catch (mqErr) {
-      logger.warn('Starting without RabbitMQ; index updates will be polled', {
-        error: mqErr,
-      });
-    }
+    // Both are best effort and retry in the background. Subscribing first means
+    // no change is missed while the backfill copies the catalogue.
+    await subscribeToProductEvents();
+    void eventBus.connect().then(() => startBackfill());
 
     const app = createApp();
     const server = app.listen(config.port, () => {
@@ -31,7 +25,7 @@ const startServer = async () => {
       logger.info(`Received ${signal}, shutting down gracefully`);
       server.close(async () => {
         try {
-          await rabbitmqService.close();
+          await eventBus.close();
           await prisma.$disconnect();
         } catch (e) {
           logger.error('Error closing connections', { error: e });

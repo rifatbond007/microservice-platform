@@ -13,7 +13,7 @@
     "moduleResolution": "node",
     "paths": {
       "@prisma/search": [
-        "../node_modules/.prisma/search"
+        "../node_modules/@prisma/search"
       ]
     }
   },

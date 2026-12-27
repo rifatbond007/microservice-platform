@@ -55,7 +55,7 @@
         "types/*"
       ],
       "@prisma/search": [
-        "../node_modules/.prisma/search"
+        "../node_modules/@prisma/search"
       ]
     }
   },
