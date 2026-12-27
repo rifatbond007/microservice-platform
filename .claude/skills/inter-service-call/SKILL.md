@@ -55,7 +55,7 @@ const order = res.data?.data;                         // unwrap { success, data 
 
 - Use the `x-user-*` path only after `verifyInterService` has run on that router. Check this in `app.ts` mount order.
 - When the request carries no identity, default the role to `'user'`, never anything higher.
-- Never add a header that skips verification. `x-internal-admin-call` in admin is this anti-pattern and is a known hole. Remove such headers rather than copy them.
+- Never add a header that skips verification. `x-internal-service` only marks a call as internal on top of a valid signature; it never replaces one.
 - The JWT payload from auth is `{ userId, email, role }`. Read `userId`, not `id`.
 
 ## Config every service needs

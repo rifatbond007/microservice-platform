@@ -129,16 +129,6 @@ Stripe-Signature: t=<ts>,v1=<hex-sha256>
 
 The payment service verifies the HMAC against `STRIPE_WEBHOOK_SECRET`. The raw body is captured before `express.json()` runs. Signature failures return `400`.
 
-### Generic
-
-```
-POST /api/v1/webhooks/generic
-X-Webhook-Source: <provider>
-<event JSON>
-```
-
-No signature today (no provider integrated). When a second provider is wired, add a `verifyProviderSignature` middleware analogous to the Stripe path.
-
 ## Versioning history
 
 - `v1` — current.

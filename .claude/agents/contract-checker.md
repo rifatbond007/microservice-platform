@@ -37,14 +37,14 @@ Report:
    - the caller unwraps `res.data.data` to match the target's envelope
    - the fields the caller reads exist in the target's response
    - errors aren't silently turned into defaults such as zeros or empty arrays
-3. Flag calls routed back through the gateway; these can loop, as admin's do.
+3. Flag calls routed back through the gateway; services must call each other directly.
 
 ## Check 3: RabbitMQ events
 
-1. **Publishers.** Grep for `publishEvent`, `channel.publish` and `sendToQueue`. Record the exchange, the routing key, and the payload's top-level shape (e.g. payment wraps it as `{ data, timestamp }`).
-2. **Consumers.** Grep for `assertQueue`, `bindQueue` and `consume`. Record the exchange, the binding keys, the queue, and the payload fields the handler reads (e.g. `content.data.orderNumber`).
+1. **Publishers.** Grep for `.publish(` on the `EventBus` from `@ecommerce/events`. Record the exchange, the routing key, and the payload's top-level shape (the bus wraps it as `{ data, timestamp }`).
+2. **Consumers.** Grep for `.subscribe(`. Record the exchange, the binding keys, the queue, and the payload fields the handler reads (handlers get `data` directly).
 3. Pair them up and report:
-   - consumers that have no publisher, such as `order.created` and `user.registered` today
+   - consumers that have no publisher
    - publishers that have no consumer
    - exchange name mismatches
    - envelope mismatches (wrapped versus raw)

@@ -83,7 +83,7 @@ Gateway exposes:
 - **Single PostgreSQL 16 instance** — one DB (`ecommerce`), one user (`postgres`).
 - **Per-service schema** isolation. Each service scopes itself via `?schema=<schema>` in its `DATABASE_URL`.
 - **Schemas are created at infra bring-up** by `infra/postgres/init-scripts/init-schemas.sql`. The schema list is the contract.
-- **Migrations**: `npx prisma db push` per service in dev. There are no migration files checked in; CI mirrors dev with `prisma db push --accept-data-loss` (see [ADR-0002](adr/0002-migrations.md) for the production migration plan).
+- **Migrations**: `npx prisma db push` per service in dev. There are no migration files checked in; CI and the `migrate` image run `prisma db push`, which stops on a change that would lose data (see [ADR-0002](adr/0002-migrations.md) for the production migration plan).
 - **No cross-schema reads in business code**. Analytics views in admin are the only documented exception, and they don't exist yet.
 
 ### Schema ownership
@@ -111,15 +111,21 @@ Key namespacing convention: `<service>:<entity>:<id>` (e.g., `cart:cart:<userId>
 
 ## RabbitMQ
 
-A single topic exchange is currently in active use:
+Services use `EventBus` from `@ecommerce/events`. Every message is `{ data, timestamp }`; handlers receive `data`.
 
-| Exchange          | Routing key pattern | Producers | Consumers | Notes |
-|-------------------|---------------------|-----------|-----------|-------|
-| `product.events`  | `product.*`         | product   | search    | Catalog reindex. |
+| Exchange           | Routing key            | Producer | Consumers |
+|--------------------|------------------------|----------|-----------|
+| `ecommerce.events` | `user.registered`      | auth     | notification |
+| `ecommerce.events` | `order.created`        | order    | notification |
+| `ecommerce.events` | `order.status_changed` | order    | notification |
+| `ecommerce.events` | `payment.completed`    | payment  | order, notification |
+| `ecommerce.events` | `payment.failed`       | payment  | order, notification |
+| `ecommerce.events` | `payment.refunded`     | payment  | order |
+| `product.events`   | `product.*`            | product  | search |
 
-`payment` and `notification` have `amqplib` declared as a dep with a `rabbitmq.ts` util but no live publish/consume code wired into `index.ts` today.
+Events are published after the database commit and never fail the request. There is no outbox, so an event is lost if the broker is down at that moment. Exchanges and queues are declared by the services that use them.
 
-When you add a new event flow: define the exchange name + routing key here first, then implement the publisher and consumer. Do not invent new exchanges without updating this section.
+When you add an event, add it to this table first. Do not invent new exchanges.
 
 ## Authentication
 
@@ -167,36 +173,13 @@ downstream service before any controller code runs.
   Stripe webhooks (which carry their own `stripe-signature` header) bypass the
   HMAC check. The auth service allow-lists the public login/register/refresh
   endpoints so the browser can reach them directly when the gateway is
-  bypassed in dev/e2e. The admin service skips the check when a request
-  carries `x-internal-admin-call: true` (defence-in-depth; the existing
-  `internalAdminCallGuard` middleware handles that flow).
-- **Outbound signing** — when a service calls another service directly (e.g.
-  payment → order at `:3005`, order → cart at `:3004`), it uses
-  `buildSignedHeaders({ method, path, body })` from its own `src/lib/inter-service.ts`
-  to attach the three headers. Calls that already go through the gateway
-  (admin → user/order/product) are auto-signed by the gateway.
-
-  Current outbound-signed call sites:
-  - `payment → order` (sign payment → order create, capture, refund) —
-    `services/payment/src/modules/payments/payments.service.ts`
-  - `order → cart` (fetch cart contents before creating an order) —
-    `services/order/src/modules/orders/orders.service.ts`
-  - **/me enrich (7 services)** — every downstream service that verifies a
-    Bearer token by calling `GET /api/v1/auth/me` now signs that call too,
-    because `/me` is behind `verifyInterService` and the auth service
-    rejects unsigned requests with 401 `UNAUTHORIZED`.
-    The 7 signers are: `admin`, `notification`, `order`, `payment`,
-    `product`, `search`, `user`. Each has its own `ME_PATH = '/api/v1/auth/me'`
-    constant and `buildSignedHeaders({ method: 'GET', path: ME_PATH, body: '' })`
-    in `services/<svc>/src/middleware/auth.middleware.ts`.
-- **Direct-path bypass** — the defence-in-depth that ultimately closes the
-  gap is network-level: only the gateway should be reachable on its port. In
-  dev, `scripts/api-test.sh` runs `test_inter_service_auth` to assert forged
-  `x-user-id` requests against `:3005` and `:3006` get 401.
-
-If you add a new inter-service call that doesn't go through the gateway, sign
-it with `buildSignedHeaders`. Every new direct call widens the trust gap
-unless it carries the HMAC.
+  bypassed in dev/e2e. No header skips the check.
+- **Outbound signing** — services call each other directly, never through the
+  gateway, using `buildServiceRequest(...)` from their own
+  `src/lib/inter-service.ts`. It signs the exact path, query and body sent.
+- **Internal-only endpoints** (stock deduct/restore, rating updates) also need an
+  `x-internal-service` header. The gateway strips `x-user-*`, `x-internal-*` and
+  `x-inter-service-*` from client requests, so a browser can never send one.
 
 ## Canonical error shape
 
@@ -236,7 +219,6 @@ Every service throws `AppError(statusCode, errorCode, message[, details])`. Erro
 ├── infra/                   ← docker-compose, postgres init scripts
 ├── services/                ← 10 microservices
 ├── frontend/                ← Vite + React
-├── planning/                ← phased build plans
 ├── scripts/                 ← api-test.sh and helpers
 └── docs/                    ← architecture, API, operations
 ```

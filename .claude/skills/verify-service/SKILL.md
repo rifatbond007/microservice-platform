@@ -27,9 +27,8 @@ for svc in <changed services>; do
 done
 ```
 
-- **Run `prisma generate` first, every time, for each service.** Without it, `build` and `test` compile against whichever service generated last, which gives false type errors or a false pass.
-- Run the services one at a time, never in parallel, because the generate steps share state.
-- The gateway has no tests. Its `npm test` passes only because of `passWithNoTests`, so say "no tests" in the report rather than "passed".
+- If `packages/` changed, run `npm run build:packages` and `npm test --workspace=packages/<name>` first. Services compile against the built packages.
+- Each service has its own Prisma client, so services can run in parallel (3 or 4 at a time).
 - No Postgres is needed, since the unit tests mock the database. If a test tries to connect to a database, that is a bug in the test.
 
 ## 3. Frontend (only if `frontend/` changed)
@@ -43,8 +42,9 @@ The frontend has its own lockfile, so if `node_modules` is missing, run `npm ci`
 ## 4. api-test (full stack, optional)
 
 ```bash
-make infra-up && make dev-all   # dev-all starts only 6 services; start user/notification/search/admin with npm run dev:<svc> or `cd services/<svc> && npm run dev`
+make infra-up && make dev-all
 bash scripts/api-test.sh
+node scripts/flow-test.mjs   # sell, buy, pay, ship, review
 ```
 
 Run this only when the user asks, or when the change affects routing or status codes and the stack is already running. Otherwise, report that CI's api-test job will cover it.

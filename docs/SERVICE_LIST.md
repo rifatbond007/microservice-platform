@@ -149,11 +149,12 @@ Anything else under `/api/v1/...` is forwarded per the routing table — see [AR
 | GET    | `/api/v1/orders/number/:orderNumber` | Lookup by number |
 | POST   | `/api/v1/orders`                     | Create order from cart |
 | PUT    | `/api/v1/orders/:id/status`          | Update status (admin) |
+| GET    | `/api/v1/orders/config`              | Tax rate and shipping prices |
 | POST   | `/api/v1/orders/:id/cancel`          | Cancel order |
 | POST   | `/api/v1/orders/:id/return`          | Request return |
 
-**Events published:** planned (`order.created`, `order.status_changed`) — see [ARCHITECTURE.md](ARCHITECTURE.md#rabbitmq).
-**Events consumed:** none.
+**Events published:** `order.created`, `order.status_changed`.
+**Events consumed:** `payment.completed`, `payment.failed`, `payment.refunded`.
 
 ---
 
@@ -163,16 +164,15 @@ Anything else under `/api/v1/...` is forwarded per the routing table — see [AR
 
 | Method | Path                                       | Auth |
 |--------|--------------------------------------------|------|
-| POST   | `/api/v1/payments/process`                 | yes  | Process a payment (Stripe when configured, mock provider otherwise) |
+| POST   | `/api/v1/payments/process`                 | yes  | Process a payment. Mock provider only: no money moves |
 | GET    | `/api/v1/payments`                         | yes  | List my payments |
 | GET    | `/api/v1/payments/:id`                     | yes  | Payment detail |
 | GET    | `/api/v1/payments/order/:orderId`          | yes  | Payment for a specific order |
-| POST   | `/api/v1/payments/:id/refund`              | yes  | Request refund |
+| POST   | `/api/v1/payments/:id/refund`              | admin | Refund |
 | POST   | `/api/v1/webhooks/stripe`                  | no — Stripe-Signature HMAC verified |
-| POST   | `/api/v1/webhooks/generic`                 | no — provider secret |
 
-**Events published:** planned (`payment.completed`, `payment.failed`, `payment.refunded`).
-**Events consumed:** none wired today.
+**Events published:** `payment.completed`, `payment.failed`, `payment.refunded`.
+**Events consumed:** none. Payments start only from `POST /payments/process`.
 
 ---
 
@@ -190,8 +190,8 @@ Anything else under `/api/v1/...` is forwarded per the routing table — see [AR
 | GET    | `/api/v1/notifications/preferences` | Channel / category preferences |
 | PUT    | `/api/v1/notifications/preferences` | Update preferences |
 
-**Events published:** planned (`notification.email` for retry workers).
-**Events consumed:** planned (`order.*`, `payment.*`, `user.registered`).
+**Events published:** none.
+**Events consumed:** `order.created`, `order.status_changed`, `payment.completed`, `payment.failed`, `user.registered`.
 
 ---
 
@@ -207,7 +207,7 @@ Anything else under `/api/v1/...` is forwarded per the routing table — see [AR
 | POST   | `/api/v1/search/click`              | Log a result click |
 
 **Events published:** none.
-**Events consumed:** planned (`product.*`) on `product.events`.
+**Events consumed:** `product.*` on `product.events`.
 
 ---
 
@@ -237,4 +237,4 @@ Anything else under `/api/v1/...` is forwarded per the routing table — see [AR
 **Events published:** none.
 **Events consumed:** none.
 
-Admin is intentionally thin — it aggregates from auth/user/product/order/payment via authenticated axios calls.
+Admin is intentionally thin — it aggregates from auth/user/product/order/payment by calling each one directly with signed requests.

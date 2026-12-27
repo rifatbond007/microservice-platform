@@ -4,17 +4,42 @@
 
 `infra/docker-compose.yml` runs infrastructure only (Postgres, Redis, RabbitMQ). Local dev uses `make infra-up` to start the three infra services, then `make dev-all` for the apps.
 
+`infra/docker-compose.apps.yml` adds the whole application from images: a one-shot `migrate` job, the 10 services and the frontend. Only the frontend publishes a port.
+
+```bash
+cp infra/.env.example infra/.env   # then set the three secrets
+make docker-up                     # http://localhost:8080
+make docker-down
+```
+
+Create an admin after registering the account in the UI:
+
+```bash
+cd infra && docker compose -f docker-compose.yml -f docker-compose.apps.yml \
+  exec -e ADMIN_EMAIL=you@example.com auth node dist/scripts/promote-admin.js
+```
+
+### Images
+
+| Dockerfile | Builds |
+|------------|--------|
+| `docker/service.Dockerfile`  | any service, chosen with `--build-arg SERVICE=<name>` |
+| `docker/frontend.Dockerfile` | the static site on nginx, which also proxies `/api` to the gateway |
+| `docker/migrate.Dockerfile`  | syncs every Prisma schema, then exits |
+
+Build from the repo root, or use `make docker-build-<name>` / `make docker-build-all`. CI builds all 12 on every pull request and, once every other job passes, pushes them on `main` and on `v*` tags to `ghcr.io/rifatbond007/ecommerce-microservices-platform/<name>`, tagged `latest` (main only), `sha-<commit>` and the version.
+
 ### Services
 
 | Service    | Image                          | Host port | Notes |
 |------------|--------------------------------|-----------|-------|
 | postgres   | postgres:16-alpine             | 5433      | One DB `ecommerce`, schemas created at init |
 | redis      | redis:7-alpine                 | 6379      | AOF + RDB persistence |
-| rabbitmq   | rabbitmq:3-management-alpine   | 5672/15672 | Topology loaded from `infra/rabbitmq/definitions.json` |
+| rabbitmq   | rabbitmq:3-management-alpine   | 5672/15672 | Services declare their own exchanges and queues |
 
 ### Healthchecks
 
-Every container has a Docker `HEALTHCHECK`. The infra services use the standard probes (`pg_isready`, `redis-cli ping`, `rabbitmq-diagnostics check_running`). The application services `wget /health` — `/health` is exempt from rate limit so probes stay cheap.
+Every container has a Docker `HEALTHCHECK`. The infra services use the standard probes (`pg_isready`, `redis-cli ping`, `rabbitmq-diagnostics check_running`). The application images probe `/live`, which does not touch the database, so a database outage does not restart every service. `/health` reports dependencies.
 
 ### Topology
 
@@ -28,7 +53,7 @@ Every container has a Docker `HEALTHCHECK`. The infra services use the standard 
 
 ## RabbitMQ
 
-- Topology is loaded at boot via `management.load_definitions = /etc/rabbitmq/definitions.json`.
+- There is no topology file: `EventBus` declares each exchange and queue when a service connects.
 - See [ARCHITECTURE.md](ARCHITECTURE.md#rabbitmq) for the exchange/routing-key contract.
 
 ## Redis
@@ -58,14 +83,14 @@ The contract lives in `services/<name>/.env.example` per service. The Makefile's
 | `CORS_ORIGIN`                   | `http://localhost:5173` | gateway is the only CORS-enforcing layer |
 | `FRONTEND_URL`                  | `http://localhost:5173` | used for redirects + emails |
 | `TAX_RATE`                      | `0.10` | cart + order |
-| `ADMIN_EMAIL`                   | `admin@ecommerce.local` | auth promotes this email to admin |
-| `ADMIN_PASSWORD`                | `Admin123!Change-me` | bootstrap password — change immediately |
-| `STRIPE_SECRET_KEY`             | empty | empty ⇒ mock provider in dev |
+| `ADMIN_EMAIL`                   | empty | read only by auth's `promote-admin` script; registering never grants admin |
+| `ALLOW_MOCK_PAYMENTS`           | `false` | payment only. In production checkout returns 503 unless this is `true` |
+| `STRIPE_SECRET_KEY`             | empty | not used to charge cards yet |
 | `STRIPE_WEBHOOK_SECRET`         | `whsec_replace_in_production` | required to verify signatures |
 | `STRIPE_PUBLISHABLE_KEY`        | empty | |
 | `EMAIL_HOST`/`EMAIL_USER`/`EMAIL_PASS`/`EMAIL_FROM`/`EMAIL_PORT`/`EMAIL_SECURE` | empty | SMTP — when empty, no SMTP send attempted |
 | `RATE_LIMIT_WINDOW_MS`          | `900000` (15 min) | gateway is `60000` (1 min) |
-| `RATE_LIMIT_MAX_REQUESTS`       | `100` | gateway is `200` |
+| `RATE_LIMIT_MAX_REQUESTS`       | `100` | gateway is `600` |
 | `LOG_LEVEL`                     | `info` | winston |
 
 ### Docker Compose env

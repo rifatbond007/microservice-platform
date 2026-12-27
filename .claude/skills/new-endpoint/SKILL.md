@@ -27,7 +27,7 @@ Mount it in `src/routes/index.ts`. **Order matters:** register literal paths suc
 Validate every input: `validate(schema)` for the body, `validateParams(schema)` for `:id` params (`z.string().uuid()`), and `validateQuery(schema)` for query strings. These come from `src/utils/validate.ts`.
 - Clamp pagination: `limit` gets `.int().min(1).max(100)`.
 - Enum-validate any `period`, `status` or `sort`. An unvalidated `period` caused a 500 in user stats.
-- **Never accept a price, total, role or owner id from the client.** Look prices up from the product service and take the owner from `req.user`. The cart's client-supplied `unitPrice` is the known bug here.
+- **Never accept a price, total, role or owner id from the client.** Look prices up from the product service and take the owner from `req.user`.
 
 ## 3. Authentication and authorization
 
