@@ -25,6 +25,9 @@ const settingsSchema = z.object({
 
 type SettingsForm = z.infer<typeof settingsSchema>;
 
+/** Shown to visitors through /admin/settings/public. */
+const PUBLIC_KEYS = ['siteName', 'contactEmail', 'currency', 'maintenanceMode', 'announcement'];
+
 export function AdminSettingsPage() {
   const { toast } = useToast();
   const [loading, setLoading] = useState(true);
@@ -50,7 +53,13 @@ export function AdminSettingsPage() {
       try {
         const res = await adminApi.getSettings();
         if (cancelled) return;
-        const data = (res.data ?? {}) as Partial<SettingsForm>;
+        // Rows are {key, value} with every value stored as text.
+        const data = Object.fromEntries(
+          (res.data as { key: string; value: string }[]).map(({ key, value }) => [
+            key,
+            value === 'true' ? true : value === 'false' ? false : value,
+          ])
+        ) as Partial<SettingsForm>;
         form.reset({
           siteName: data.siteName ?? '',
           contactEmail: data.contactEmail ?? '',
@@ -79,7 +88,14 @@ export function AdminSettingsPage() {
   const onSubmit = async (values: SettingsForm) => {
     setSaving(true);
     try {
-      await adminApi.updateSettings(values);
+      await adminApi.updateSettings(
+        Object.entries(values).map(([key, value]) => ({
+          key,
+          value: String(value ?? ''),
+          type: typeof value === 'boolean' ? 'boolean' : 'string',
+          isPublic: PUBLIC_KEYS.includes(key),
+        }))
+      );
       toast({ title: 'Settings saved', variant: 'success' as const });
     } catch (err) {
       toast({

@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { api } from '@/lib/api';
+import { notificationApi } from '@/lib/api';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -8,12 +8,14 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Bell, CheckCheck, Trash2, AlertCircle, BellOff, Info, ShoppingBag, AlertTriangle, Megaphone } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
+const PAGE_SIZE = 20;
+
 interface Notification {
   id: string;
   title: string;
-  message: string;
+  content: string;
   type: string;
-  read: boolean;
+  readAt: string | null;
   createdAt: string;
 }
 
@@ -37,15 +39,18 @@ const notificationItem = {
 
 export function NotificationsPage() {
   const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (offset = 0) => {
     setError('');
     try {
-      const r = await api.get('/notifications');
-      setNotifications(r.data.notifications || []);
+      const { data } = await notificationApi.list({ limit: PAGE_SIZE, offset });
+      setNotifications((prev) => (offset ? [...prev, ...data.notifications] : data.notifications));
+      setUnreadCount(data.unreadCount);
+      setTotal(data.pagination.total);
     } catch {
       setError('Failed to load notifications');
     } finally {
@@ -55,34 +60,41 @@ export function NotificationsPage() {
 
   useEffect(() => { load(); }, [load]);
 
-  const handleMarkRead = useCallback(async (id: string) => {
-    try {
-      await api.put(`/notifications/${id}/read`);
-      setNotifications(prev => prev.map(n => n.id === id ? { ...n, read: true } : n));
-    } catch {
-      // silently fail
-    }
-  }, []);
+  // Keep the header badge in step.
+  useEffect(() => {
+    if (!loading) window.dispatchEvent(new CustomEvent('notifications:unread', { detail: unreadCount }));
+  }, [unreadCount, loading]);
 
-  const handleMarkAllRead = useCallback(async () => {
+  const handleMarkRead = async (id: string) => {
     try {
-      await api.put('/notifications/read-all');
-      setNotifications(prev => prev.map(n => ({ ...n, read: true })));
+      await notificationApi.markRead(id);
+      setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, readAt: new Date().toISOString() } : n)));
+      setUnreadCount((c) => Math.max(0, c - 1));
     } catch {
-      // silently fail
+      setError('Could not mark the notification as read');
     }
-  }, []);
+  };
 
-  const handleDelete = useCallback(async (id: string) => {
+  const handleMarkAllRead = async () => {
     try {
-      await api.delete(`/notifications/${id}`);
-      setNotifications(prev => prev.filter(n => n.id !== id));
+      await notificationApi.markAllRead();
+      setNotifications((prev) => prev.map((n) => ({ ...n, readAt: n.readAt ?? new Date().toISOString() })));
+      setUnreadCount(0);
     } catch {
-      // silently fail
+      setError('Could not mark notifications as read');
     }
-  }, []);
+  };
 
-  const unreadCount = notifications.filter(n => !n.read).length;
+  const handleDelete = async (id: string) => {
+    try {
+      await notificationApi.remove(id);
+      if (notifications.find((n) => n.id === id && !n.readAt)) setUnreadCount((c) => Math.max(0, c - 1));
+      setNotifications((prev) => prev.filter((n) => n.id !== id));
+      setTotal((t) => t - 1);
+    } catch {
+      setError('Could not delete the notification');
+    }
+  };
 
   if (loading) {
     return (
@@ -161,13 +173,9 @@ export function NotificationsPage() {
 
       {notifications.length === 0 ? (
         <EmptyState
-          icon={unreadCount > 0
-            ? <Bell className="h-12 w-12" />
-            : <BellOff className="h-12 w-12" />}
-          title={unreadCount > 0 ? 'No notifications' : 'All caught up!'}
-          description={unreadCount > 0
-            ? 'Notifications about orders, promotions, and updates will appear here.'
-            : "You have no unread notifications. We'll notify you when something new arrives."}
+          icon={<BellOff className="h-12 w-12" />}
+          title="No notifications"
+          description="Updates about your orders and account will appear here."
         />
       ) : (
         <motion.div
@@ -178,7 +186,7 @@ export function NotificationsPage() {
         >
           <AnimatePresence mode="popLayout">
             {notifications.map(n => {
-              const config = typeConfig[n.type] || typeConfig.info;
+              const config = typeConfig[n.type] || (/^(order|payment)/i.test(n.type) ? typeConfig.order : undefined) || typeConfig.info;
               const Icon = config.icon;
               return (
                 <motion.div
@@ -190,7 +198,7 @@ export function NotificationsPage() {
                   <Card
                     className={cn(
                       'rounded-xl shadow-sm transition-all duration-200',
-                      !n.read
+                      !n.readAt
                         ? 'border-primary/20 bg-gradient-to-r from-primary/[0.03] to-transparent'
                         : 'hover:bg-muted/30',
                     )}
@@ -208,21 +216,21 @@ export function NotificationsPage() {
                         <div className="flex-1 min-w-0">
                           <div className="flex items-start justify-between gap-3">
                             <div className="flex items-center gap-2 min-w-0">
-                              {!n.read && (
+                              {!n.readAt && (
                                 <span className="w-2 h-2 rounded-full bg-primary shrink-0 mt-0.5" />
                               )}
                               <p
                                 className={cn(
                                   'text-sm font-medium truncate',
-                                  !n.read && 'text-foreground',
-                                  n.read && 'text-muted-foreground',
+                                  !n.readAt && 'text-foreground',
+                                  n.readAt && 'text-muted-foreground',
                                 )}
                               >
                                 {n.title}
                               </p>
                             </div>
                             <div className="flex items-center gap-1 shrink-0">
-                              {!n.read && (
+                              {!n.readAt && (
                                 <Button
                                   variant="ghost"
                                   size="icon"
@@ -242,8 +250,8 @@ export function NotificationsPage() {
                               </Button>
                             </div>
                           </div>
-                          <p className={cn('text-sm mt-1 leading-relaxed', n.read ? 'text-muted-foreground/70' : 'text-muted-foreground')}>
-                            {n.message}
+                          <p className={cn('text-sm mt-1 leading-relaxed', n.readAt ? 'text-muted-foreground/70' : 'text-muted-foreground')}>
+                            {n.content}
                           </p>
                           <p className="text-xs text-muted-foreground/50 mt-2">
                             {new Date(n.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
@@ -259,6 +267,12 @@ export function NotificationsPage() {
             })}
           </AnimatePresence>
         </motion.div>
+      )}
+
+      {notifications.length < total && (
+        <div className="mt-6 text-center">
+          <Button variant="outline" className="rounded-full" onClick={() => load(notifications.length)}>Load more</Button>
+        </div>
       )}
     </div>
   );

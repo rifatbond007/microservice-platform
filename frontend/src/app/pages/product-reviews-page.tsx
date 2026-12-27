@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { userApi } from '@/lib/api';
+import { userApi, getErrorMessage } from '@/lib/api';
+import { useAuthStore } from '@/store/auth-store';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -18,14 +19,16 @@ interface Review {
   id: string;
   rating: number;
   title: string;
-  comment: string;
-  user: { firstName?: string; lastName?: string; name?: string };
+  content: string;
+  authorName?: string | null;
+  isVerifiedPurchase?: boolean;
   createdAt: string;
 }
 
 export function ProductReviewsPage() {
   const { productId } = useParams<{ productId: string }>();
   const navigate = useNavigate();
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const [reviews, setReviews] = useState<Review[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -40,7 +43,7 @@ export function ProductReviewsPage() {
     setError('');
     try {
       const r = await userApi.getReviews(productId);
-      setReviews(r.data.reviews || []);
+      setReviews(r.data.reviews);
     } catch {
       setError('Failed to load reviews');
     } finally {
@@ -51,8 +54,8 @@ export function ProductReviewsPage() {
   useEffect(() => { load(); }, [load]);
 
   const handleSubmit = useCallback(async () => {
-    if (!form.title.trim()) {
-      setError('Please provide a title');
+    if (!form.title.trim() || !form.comment.trim()) {
+      setError('Please provide a title and a comment');
       return;
     }
     setSubmitting(true);
@@ -63,17 +66,22 @@ export function ProductReviewsPage() {
         productId,
         rating: form.rating,
         title: form.title,
-        comment: form.comment,
+        content: form.comment,
       });
       setDialogOpen(false);
       setForm({ rating: 5, title: '', comment: '' });
       await load();
-    } catch {
-      setError('Failed to submit review');
+    } catch (e) {
+      setError(getErrorMessage(e, 'Failed to submit review'));
     } finally {
       setSubmitting(false);
     }
   }, [form, productId, load]);
+
+  const openDialog = (open: boolean) => {
+    if (open && !isAuthenticated) navigate('/login');
+    else setDialogOpen(open);
+  };
 
   const renderStars = (rating: number, interactive = false, size: 'sm' | 'md' = 'sm') => {
     const starSize = size === 'md' ? 'h-5 w-5' : 'h-4 w-4';
@@ -160,7 +168,7 @@ export function ProductReviewsPage() {
             <p className="text-muted-foreground mt-1">{reviews.length} review{reviews.length !== 1 && 's'}</p>
           )}
         </div>
-        <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+        <Dialog open={dialogOpen} onOpenChange={openDialog}>
           <DialogTrigger asChild>
             <Button className="rounded-full shadow-sm">
               <Plus className="h-4 w-4 mr-2" />
@@ -240,7 +248,7 @@ export function ProductReviewsPage() {
           </div>
           <h3 className="text-xl font-semibold mb-2">No reviews yet</h3>
           <p className="text-muted-foreground max-w-md mb-6">Be the first to share your thoughts about this product.</p>
-          <Button onClick={() => setDialogOpen(true)} className="rounded-full shadow-sm">
+          <Button onClick={() => openDialog(true)} className="rounded-full shadow-sm">
             <Plus className="h-4 w-4 mr-2" />
             Write a Review
           </Button>
@@ -253,12 +261,8 @@ export function ProductReviewsPage() {
           className="space-y-4"
         >
           {reviews.map((review) => {
-            const initials = review.user?.firstName
-              ? `${review.user.firstName[0]}${review.user.lastName?.[0] || ''}`
-              : '?';
-            const userName = review.user?.firstName
-              ? `${review.user.firstName} ${review.user.lastName || ''}`
-              : review.user?.name || 'Anonymous';
+            const userName = review.authorName || 'Anonymous';
+            const initials = userName.split(' ').map((part) => part[0]).join('').slice(0, 2);
             return (
               <motion.div
                 key={review.id}
@@ -281,7 +285,7 @@ export function ProductReviewsPage() {
                             {renderStars(review.rating)}
                           </div>
                           <p className="text-xs text-muted-foreground">
-                            {userName} &middot; {new Date(review.createdAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}
+                            {userName}{review.isVerifiedPurchase && ' · Verified purchase'} &middot; {new Date(review.createdAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}
                           </p>
                         </div>
                       </div>
@@ -291,7 +295,7 @@ export function ProductReviewsPage() {
                     </div>
                     <div className="pl-[52px]">
                       <h4 className="font-medium text-sm mb-1">{review.title}</h4>
-                      {review.comment && <p className="text-sm text-muted-foreground leading-relaxed">{review.comment}</p>}
+                      {review.content && <p className="text-sm text-muted-foreground leading-relaxed">{review.content}</p>}
                     </div>
                   </CardContent>
                 </Card>

@@ -1,43 +1,14 @@
 import { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { userApi } from '@/lib/api';
+import { userApi, type AddressInput } from '@/lib/api';
+import { AddressForm, type Address } from '@/components/address-form';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/ui/badge';
-import { Pencil, Trash2, Plus, AlertCircle, MapPin, Home, Building } from 'lucide-react';
+import { Pencil, Trash2, Plus, AlertCircle, MapPin, Building } from 'lucide-react';
 import { cn } from '@/lib/utils';
-
-interface Address {
-  id: string;
-  street: string;
-  city: string;
-  state: string;
-  zipCode: string;
-  country: string;
-  isDefault: boolean;
-}
-
-interface AddressForm {
-  street: string;
-  city: string;
-  state: string;
-  zipCode: string;
-  country: string;
-  isDefault: boolean;
-}
-
-const emptyForm: AddressForm = {
-  street: '',
-  city: '',
-  state: '',
-  zipCode: '',
-  country: '',
-  isDefault: false,
-};
 
 function AddressesSkeleton() {
   return (
@@ -69,9 +40,7 @@ export function AddressesPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [form, setForm] = useState<AddressForm>(emptyForm);
-  const [saving, setSaving] = useState(false);
+  const [editing, setEditing] = useState<Address | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -79,7 +48,7 @@ export function AddressesPage() {
     setError('');
     try {
       const r = await userApi.getAddresses();
-      setAddresses(r.data.addresses || []);
+      setAddresses(r.data);
     } catch {
       setError('Failed to load addresses');
     } finally {
@@ -89,41 +58,15 @@ export function AddressesPage() {
 
   useEffect(() => { load(); }, [load]);
 
-  const openAdd = useCallback(() => {
-    setEditingId(null);
-    setForm(emptyForm);
-    setDialogOpen(true);
-  }, []);
+  const openAdd = () => { setEditing(null); setDialogOpen(true); };
+  const openEdit = (addr: Address) => { setEditing(addr); setDialogOpen(true); };
 
-  const openEdit = useCallback((addr: Address) => {
-    setEditingId(addr.id);
-    setForm({
-      street: addr.street,
-      city: addr.city,
-      state: addr.state,
-      zipCode: addr.zipCode,
-      country: addr.country,
-      isDefault: addr.isDefault,
-    });
-    setDialogOpen(true);
-  }, []);
-
-  const handleSave = useCallback(async () => {
-    setSaving(true);
-    try {
-      if (editingId) {
-        await userApi.updateAddress(editingId, form as unknown as Record<string, unknown>);
-      } else {
-        await userApi.addAddress(form as unknown as Record<string, unknown>);
-      }
-      setDialogOpen(false);
-      await load();
-    } catch {
-      setError('Failed to save address');
-    } finally {
-      setSaving(false);
-    }
-  }, [editingId, form, load]);
+  const handleSave = async (input: AddressInput) => {
+    if (editing) await userApi.updateAddress(editing.id, input);
+    else await userApi.addAddress(input);
+    setDialogOpen(false);
+    await load();
+  };
 
   const handleDelete = useCallback(async (id: string) => {
     if (!window.confirm('Delete this address?')) return;
@@ -159,61 +102,14 @@ export function AddressesPage() {
           <DialogContent>
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2">
-                {editingId ? (
+                {editing ? (
                   <><Pencil className="h-5 w-5" /> Edit Address</>
                 ) : (
                   <><Plus className="h-5 w-5" /> Add Address</>
                 )}
               </DialogTitle>
             </DialogHeader>
-            <div className="space-y-4 py-4">
-              <div className="space-y-2">
-                <Label htmlFor="street">Street</Label>
-                <div className="relative">
-                  <Home className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                  <Input id="street" value={form.street} onChange={e => setForm({ ...form, street: e.target.value })} className="pl-10" placeholder="123 Main St" />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label htmlFor="city">City</Label>
-                  <Input id="city" value={form.city} onChange={e => setForm({ ...form, city: e.target.value })} placeholder="New York" />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="state">State</Label>
-                  <Input id="state" value={form.state} onChange={e => setForm({ ...form, state: e.target.value })} placeholder="NY" />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label htmlFor="zipCode">ZIP Code</Label>
-                  <Input id="zipCode" value={form.zipCode} onChange={e => setForm({ ...form, zipCode: e.target.value })} placeholder="10001" />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="country">Country</Label>
-                  <Input id="country" value={form.country} onChange={e => setForm({ ...form, country: e.target.value })} placeholder="United States" />
-                </div>
-              </div>
-              <div className="flex items-center gap-3 pt-2">
-                <input
-                  type="checkbox"
-                  id="isDefault"
-                  checked={form.isDefault}
-                  onChange={e => setForm({ ...form, isDefault: e.target.checked })}
-                  className="h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary"
-                />
-                <label htmlFor="isDefault" className="text-sm font-medium leading-none cursor-pointer">Set as default address</label>
-              </div>
-            </div>
-            <div className="flex justify-end gap-3">
-              <Button variant="outline" onClick={() => setDialogOpen(false)} className="rounded-full">Cancel</Button>
-              <Button onClick={handleSave} disabled={saving} className="rounded-full gap-2">
-                {saving ? (
-                  <div className="h-4 w-4 animate-spin rounded-full border-2 border-background border-t-transparent" />
-                ) : null}
-                {editingId ? 'Update' : 'Save'}
-              </Button>
-            </div>
+            <AddressForm key={editing?.id ?? 'new'} initial={editing ?? undefined} onSubmit={handleSave} onCancel={() => setDialogOpen(false)} />
           </DialogContent>
         </Dialog>
       </div>
@@ -277,15 +173,16 @@ export function AddressesPage() {
                           <Building className="h-5 w-5" />
                         </div>
                         <div className="space-y-1">
-                          <p className="font-medium">{addr.street}</p>
-                          <p className="text-sm text-muted-foreground">{addr.city}, {addr.state} {addr.zipCode}</p>
+                          <p className="font-medium">{addr.firstName} {addr.lastName}</p>
+                          <p className="text-sm">{addr.addressLine1}{addr.addressLine2 && `, ${addr.addressLine2}`}</p>
+                          <p className="text-sm text-muted-foreground">{addr.city}, {addr.state} {addr.postalCode}</p>
                           <p className="text-sm text-muted-foreground">{addr.country}</p>
                           {addr.isDefault && (
                             <Badge variant="default" className="mt-1.5 text-[10px] px-2 py-0.5">Default</Badge>
                           )}
                         </div>
                       </div>
-                      <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity duration-200">
+                      <div className="flex gap-1 md:opacity-0 md:group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-200">
                         <Button variant="ghost" size="icon" onClick={() => openEdit(addr)} className="h-9 w-9 rounded-xl hover:bg-muted">
                           <Pencil className="h-4 w-4" />
                         </Button>

@@ -19,7 +19,7 @@ export const staticContent: Record<string, StaticContent> = {
       },
       {
         heading: 'Why Market',
-        body: 'Thousands of customers trust Market for our curated selection, reliable shipping, and hassle-free returns. We obsess over the details so you can focus on finding what you love.',
+        body: 'We focus on a curated selection, reliable shipping and hassle-free returns. We obsess over the details so you can focus on finding what you love.',
       },
     ],
   },
@@ -87,7 +87,7 @@ export const staticContent: Record<string, StaticContent> = {
       },
       {
         heading: 'Shipping Costs',
-        body: 'Free standard shipping on all orders over $50. Express shipping starts at $12. International shipping rates are calculated at checkout.',
+        body: 'Standard shipping is free on every order. Express shipping is a flat $10.',
       },
       {
         heading: 'Tracking',

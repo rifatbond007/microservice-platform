@@ -14,9 +14,17 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Alert, AlertDescription } from '@/components/ui/alert';
 
 interface StatsData {
-  users: { total: number; new: number };
-  products: { total: number; new: number };
-  orders: { total: number; revenue: number };
+  // null when that service could not be reached; its name is in `unavailable`.
+  users: { total: number; new: number } | null;
+  products: { total: number; new: number } | null;
+  orders: {
+    total: number;
+    revenue: number;
+    new: number;
+    revenueSeries: { date: string; revenue: number; orders: number }[];
+    statusBreakdown: { status: string; count: number }[];
+  } | null;
+  unavailable?: string[];
   recentActivity: ActivityItem[];
 }
 
@@ -43,42 +51,31 @@ const ORDER_STATUS_COLORS = ['hsl(var(--primary))', 'hsl(var(--accent))', 'hsl(v
 const statCards = [
   {
     label: 'Total Users', icon: Users,
-    value: (s: StatsData) => s.users.total,
-    sub: (s: StatsData) => `+${s.users.new} this period`,
+    value: (s: StatsData) => s.users?.total ?? '—',
+    sub: (s: StatsData) => `+${s.users?.new ?? 0} this period`,
   },
   {
     label: 'Total Products', icon: Package,
-    value: (s: StatsData) => s.products.total,
-    sub: (s: StatsData) => `+${s.products.new} this period`,
+    value: (s: StatsData) => s.products?.total ?? '—',
+    sub: (s: StatsData) => `+${s.products?.new ?? 0} this period`,
   },
   {
     label: 'Total Orders', icon: ShoppingCart,
-    value: (s: StatsData) => s.orders.total,
-    sub: () => 'Lifetime orders',
+    value: (s: StatsData) => s.orders?.total ?? '—',
+    sub: (s: StatsData) => `+${s.orders?.new ?? 0} this period`,
   },
   {
     label: 'Revenue', icon: DollarSign,
-    value: (s: StatsData) => `$${(s.orders.revenue ?? 0).toLocaleString()}`,
+    value: (s: StatsData) => (s.orders ? `$${s.orders.revenue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—'),
     sub: () => 'Total revenue',
   },
 ];
 
-// Mock chart data — backend doesn't expose time-series yet
-const revenueSeries = Array.from({ length: 12 }).map((_, i) => ({
-  month: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][i],
-  revenue: Math.round(2000 + Math.sin(i) * 800 + i * 350),
-}));
-
-const orderStatusBreakdown = [
-  { name: 'Delivered', value: 320 },
-  { name: 'Shipped', value: 145 },
-  { name: 'Processing', value: 89 },
-  { name: 'Pending', value: 56 },
-  { name: 'Cancelled', value: 23 },
-];
+const PERIODS = ['day', 'week', 'month', 'year'] as const;
 
 export function AdminDashboardPage() {
   const [stats, setStats] = useState<StatsData | null>(null);
+  const [period, setPeriod] = useState<(typeof PERIODS)[number]>('month');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -86,23 +83,26 @@ export function AdminDashboardPage() {
     setLoading(true);
     setError('');
     try {
-      const r = await adminApi.getStats();
+      const r = await adminApi.getStats({ period });
       setStats(r.data as unknown as StatsData);
     } catch {
       setError('Failed to load dashboard data');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [period]);
 
   useEffect(() => {
     load();
   }, [load]);
 
+  const revenueSeries = stats?.orders?.revenueSeries ?? [];
+  const orderStatusBreakdown = (stats?.orders?.statusBreakdown ?? []).map((s) => ({ name: s.status, value: s.count }));
+
   const newEntries = stats ? [
-    { label: 'New Users', value: stats.users.new, icon: UserPlus },
-    { label: 'New Products', value: stats.products.new, icon: Box },
-    { label: 'Orders', value: stats.orders.total, icon: ShoppingCart },
+    { label: 'New Users', value: stats.users?.new ?? 0, icon: UserPlus },
+    { label: 'New Products', value: stats.products?.new ?? 0, icon: Box },
+    { label: 'New Orders', value: stats.orders?.new ?? 0, icon: ShoppingCart },
   ] : [];
 
   const maxBarValue = Math.max(...newEntries.map((b) => b.value), 1);
@@ -123,6 +123,11 @@ export function AdminDashboardPage() {
             <p className="mt-2 text-sm text-muted-foreground">
               Platform overview and analytics.
             </p>
+            <div className="mt-4 flex gap-2">
+              {PERIODS.map((p) => (
+                <Button key={p} size="sm" variant={p === period ? 'default' : 'outline'} className="capitalize" onClick={() => setPeriod(p)}>{p}</Button>
+              ))}
+            </div>
           </div>
 
           {error && (
@@ -134,6 +139,12 @@ export function AdminDashboardPage() {
                   Retry
                 </Button>
               </AlertDescription>
+            </Alert>
+          )}
+
+          {!!stats?.unavailable?.length && (
+            <Alert variant="destructive">
+              <AlertDescription>Some figures are missing because these services did not respond: {stats.unavailable.join(', ')}.</AlertDescription>
             </Alert>
           )}
 
@@ -179,14 +190,14 @@ export function AdminDashboardPage() {
                     <CardDescription className="text-xs font-bold uppercase tracking-widest">
                       Trend
                     </CardDescription>
-                    <CardTitle>Revenue (12 mo)</CardTitle>
+                    <CardTitle>Revenue this {period}</CardTitle>
                   </CardHeader>
                   <CardContent>
                     <div className="h-64">
                       <ResponsiveContainer width="100%" height="100%">
                         <LineChart data={revenueSeries}>
                           <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                          <XAxis dataKey="month" stroke="hsl(var(--muted-foreground))" fontSize={12} />
+                          <XAxis dataKey="date" stroke="hsl(var(--muted-foreground))" fontSize={12} />
                           <YAxis stroke="hsl(var(--muted-foreground))" fontSize={12} />
                           <Tooltip
                             contentStyle={{

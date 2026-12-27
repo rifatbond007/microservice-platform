@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Eye, EyeOff, Lock, ShieldCheck } from 'lucide-react';
+import { PASSWORD_HELP, PASSWORD_RULE } from '@/lib/utils';
 import { api } from '@/lib/api';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -28,8 +29,8 @@ export function ResetPasswordPage() {
       setError('Passwords do not match');
       return;
     }
-    if (password.length < 6) {
-      setError('Password must be at least 6 characters');
+    if (!PASSWORD_RULE.test(password)) {
+      setError(PASSWORD_HELP);
       return;
     }
     if (!token) {

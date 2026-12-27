@@ -1,37 +1,23 @@
 import { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { api } from '@/lib/api';
+import { notificationApi } from '@/lib/api';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Badge } from '@/components/ui/badge';
-import { Settings, AlertCircle, CheckCircle2, BellRing, Mail, Smartphone, Globe } from 'lucide-react';
+import { Settings, AlertCircle, CheckCircle2, BellRing, Mail, Smartphone } from 'lucide-react';
 
-interface Preference {
-  key: string;
-  label: string;
-  enabled: boolean;
-  channel?: 'push' | 'email' | 'sms' | 'in-app';
-}
+type PreferenceKey = 'emailEnabled' | 'smsEnabled' | 'pushEnabled';
 
-const channelIcons: Record<string, typeof BellRing> = {
-  push: BellRing,
-  email: Mail,
-  sms: Smartphone,
-  'in-app': Globe,
-};
-
-const channelLabels: Record<string, string> = {
-  push: 'Push',
-  email: 'Email',
-  sms: 'SMS',
-  'in-app': 'In-App',
-};
+const CHANNELS: { key: PreferenceKey; label: string; icon: typeof BellRing }[] = [
+  { key: 'emailEnabled', label: 'Email', icon: Mail },
+  { key: 'smsEnabled', label: 'SMS', icon: Smartphone },
+  { key: 'pushEnabled', label: 'Push', icon: BellRing },
+];
 
 export function NotificationPreferencesPage() {
-  const [preferences, setPreferences] = useState<Preference[]>([]);
+  const [preferences, setPreferences] = useState<Record<PreferenceKey, boolean> | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -41,8 +27,9 @@ export function NotificationPreferencesPage() {
     setLoading(true);
     setError('');
     try {
-      const r = await api.get('/notifications/preferences');
-      setPreferences(r.data.preferences || []);
+      const r = await notificationApi.preferences();
+      const { emailEnabled, smsEnabled, pushEnabled } = r.data;
+      setPreferences({ emailEnabled, smsEnabled, pushEnabled });
     } catch {
       setError('Failed to load preferences');
     } finally {
@@ -52,16 +39,17 @@ export function NotificationPreferencesPage() {
 
   useEffect(() => { load(); }, [load]);
 
-  const toggle = useCallback((key: string) => {
-    setPreferences(prev => prev.map(p => p.key === key ? { ...p, enabled: !p.enabled } : p));
+  const toggle = useCallback((key: PreferenceKey) => {
+    setPreferences(prev => prev && { ...prev, [key]: !prev[key] });
   }, []);
 
   const handleSave = useCallback(async () => {
+    if (!preferences) return;
     setSaving(true);
     setError('');
     setSuccess('');
     try {
-      await api.put('/notifications/preferences', { preferences });
+      await notificationApi.updatePreferences(preferences);
       setSuccess('Preferences saved successfully');
       setTimeout(() => setSuccess(''), 3000);
     } catch {
@@ -71,7 +59,7 @@ export function NotificationPreferencesPage() {
     }
   }, [preferences]);
 
-  const enabledCount = preferences.filter(p => p.enabled).length;
+  const enabledCount = CHANNELS.filter(({ key }) => preferences?.[key]).length;
 
   if (loading) {
     return (
@@ -113,7 +101,7 @@ export function NotificationPreferencesPage() {
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Notification Preferences</h1>
           <p className="text-muted-foreground mt-1">
-            {enabledCount} of {preferences.length} notification types enabled
+            {enabledCount} of {CHANNELS.length} channels enabled. In-app notifications are always on.
           </p>
         </div>
       </motion.div>
@@ -154,11 +142,11 @@ export function NotificationPreferencesPage() {
 
         <Card className="rounded-xl shadow-sm">
           <CardHeader>
-            <CardTitle className="text-xl">Notification Types</CardTitle>
-            <CardDescription>Choose which notifications you'd like to receive</CardDescription>
+            <CardTitle className="text-xl">Channels</CardTitle>
+            <CardDescription>Choose how we may contact you</CardDescription>
           </CardHeader>
           <CardContent>
-            {preferences.length === 0 ? (
+            {!preferences ? (
               <div className="flex flex-col items-center justify-center py-12 text-center">
                 <div className="h-16 w-16 rounded-full bg-muted flex items-center justify-center mb-4">
                   <BellRing className="h-8 w-8 text-muted-foreground" />
@@ -167,8 +155,8 @@ export function NotificationPreferencesPage() {
               </div>
             ) : (
               <div className="space-y-1">
-                {preferences.map((p, i) => {
-                  const ChannelIcon = p.channel ? channelIcons[p.channel] : BellRing;
+                {CHANNELS.map((p, i) => {
+                  const ChannelIcon = p.icon;
                   return (
                     <motion.div
                       key={p.key}
@@ -183,20 +171,15 @@ export function NotificationPreferencesPage() {
                           </div>
                           <div className="min-w-0">
                             <p className="text-sm font-medium truncate">{p.label}</p>
-                            {p.channel && (
-                              <Badge variant="secondary" className="text-[10px] leading-none py-0 px-1.5 mt-0.5">
-                                {channelLabels[p.channel] || p.channel}
-                              </Badge>
-                            )}
                           </div>
                         </div>
                         <Switch
-                          checked={p.enabled}
+                          checked={preferences[p.key]}
                           onCheckedChange={() => toggle(p.key)}
                           className="shrink-0"
                         />
                       </div>
-                      {i < preferences.length - 1 && (
+                      {i < CHANNELS.length - 1 && (
                         <Separator className="last:hidden" />
                       )}
                     </motion.div>
@@ -207,7 +190,7 @@ export function NotificationPreferencesPage() {
           </CardContent>
         </Card>
 
-        {preferences.length > 0 && (
+        {preferences && (
           <motion.div
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}

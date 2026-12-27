@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import axios from 'axios';
 import { authApi } from '@/lib/api';
 
 interface User {
@@ -82,7 +83,7 @@ export const useAuthStore = create<AuthState>()(
 
       logout: async () => {
         try {
-          await authApi.logout();
+          await authApi.logout(localStorage.getItem('refreshToken') ?? undefined);
         } catch {
           // Ignore logout errors
         } finally {
@@ -106,7 +107,9 @@ export const useAuthStore = create<AuthState>()(
         try {
           const { data } = await authApi.me();
           set({ user: data, isAuthenticated: true });
-        } catch {
+        } catch (error) {
+          // Keep the session through outages; only a rejected token ends it.
+          if (!axios.isAxiosError(error) || error.response?.status !== 401) return;
           localStorage.removeItem('token');
           localStorage.removeItem('refreshToken');
           set({ user: null, token: null, refreshToken: null, isAuthenticated: false });

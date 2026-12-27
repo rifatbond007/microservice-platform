@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { api } from '@/lib/api';
+import { cartApi, getErrorMessage } from '@/lib/api';
+import { useCartStore } from '@/store/cart-store';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -52,8 +53,8 @@ export function SavedCartsPage() {
     setLoading(true);
     setError('');
     try {
-      const r = await api.get('/saved-carts');
-      setCarts(r.data.carts || []);
+      const r = await cartApi.savedCarts();
+      setCarts(r.data);
     } catch {
       setError('Failed to load saved carts');
     } finally {
@@ -66,10 +67,11 @@ export function SavedCartsPage() {
   const handleLoad = useCallback(async (cartId: string) => {
     setRestoring(cartId);
     try {
-      await api.post(`/saved-carts/${cartId}/restore`);
+      await cartApi.restoreSavedCart(cartId);
+      await useCartStore.getState().fetchCart();
       navigate('/cart');
-    } catch {
-      setError('Failed to restore cart');
+    } catch (e) {
+      setError(getErrorMessage(e, 'Failed to restore cart'));
       setRestoring(null);
     }
   }, [navigate]);
@@ -79,7 +81,7 @@ export function SavedCartsPage() {
     setDeleting(id);
     setError('');
     try {
-      await api.delete(`/saved-carts/${id}`);
+      await cartApi.deleteSavedCart(id);
       setCarts(prev => prev.filter(c => c.id !== id));
     } catch {
       setError('Failed to delete cart');

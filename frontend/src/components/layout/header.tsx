@@ -10,6 +10,8 @@ import {
   LayoutDashboard,
   Heart,
   MapPin,
+  Bookmark,
+  Star,
   Settings,
   Package,
 } from 'lucide-react';
@@ -60,14 +62,10 @@ export function Header() {
       setUnreadNotifications(0);
       return;
     }
-    notificationApi
-      .list({ limit: 50 })
-      .then((res: unknown) => {
-        const data = res as { notifications?: Array<{ readAt?: string | null }> };
-        const notifs = data.notifications || [];
-        setUnreadNotifications(notifs.filter((n) => !n.readAt).length);
-      })
-      .catch(() => {});
+    notificationApi.list({ limit: 1 }).then((r) => setUnreadNotifications(r.data.unreadCount)).catch(() => {});
+    const sync = (e: Event) => setUnreadNotifications((e as CustomEvent<number>).detail);
+    window.addEventListener('notifications:unread', sync);
+    return () => window.removeEventListener('notifications:unread', sync);
   }, [isAuthenticated]);
 
   const handleLogout = async () => {
@@ -114,7 +112,7 @@ export function Header() {
             >
               <ShoppingCart className="h-4 w-4" />
               {cartCount > 0 && (
-                <span className="absolute -top-1 -right-1 h-4 min-w-[16px] px-1 bg-primary text-primary-foreground text-[9px] font-bold flex items-center justify-center rounded-full">
+                <span className="absolute top-0.5 right-0.5 h-4 min-w-[16px] px-1 bg-primary text-primary-foreground text-[9px] font-bold flex items-center justify-center rounded-full">
                   {cartCount > 99 ? '99+' : cartCount}
                 </span>
               )}
@@ -129,7 +127,7 @@ export function Header() {
               >
                 <Bell className="h-4 w-4" />
                 {unreadNotifications > 0 && (
-                  <span className="absolute -top-1 -right-1 h-4 min-w-[16px] px-1 bg-primary text-primary-foreground text-[9px] font-bold flex items-center justify-center rounded-full">
+                  <span className="absolute top-0.5 right-0.5 h-4 min-w-[16px] px-1 bg-primary text-primary-foreground text-[9px] font-bold flex items-center justify-center rounded-full">
                     {unreadNotifications > 9 ? '9+' : unreadNotifications}
                   </span>
                 )}
@@ -179,6 +177,14 @@ export function Header() {
                     <MapPin className="mr-2 h-3.5 w-3.5" />
                     Addresses
                   </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => navigate('/saved-carts')}>
+                    <Bookmark className="mr-2 h-3.5 w-3.5" />
+                    Saved carts
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => navigate('/my-reviews')}>
+                    <Star className="mr-2 h-3.5 w-3.5" />
+                    My reviews
+                  </DropdownMenuItem>
                   {user?.sellerStatus === 'APPROVED' ? (
                     <DropdownMenuItem onClick={() => navigate('/seller')}>
                       <Store className="mr-2 h-3.5 w-3.5" />
@@ -196,9 +202,9 @@ export function Header() {
                       Admin Dashboard
                     </DropdownMenuItem>
                   )}
-                  <DropdownMenuItem onClick={() => navigate('/profile')}>
+                  <DropdownMenuItem onClick={() => navigate('/notifications/preferences')}>
                     <Settings className="mr-2 h-3.5 w-3.5" />
-                    Settings
+                    Notification settings
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onClick={handleLogout}>
@@ -270,6 +276,16 @@ export function Header() {
                     >
                       Orders
                     </Link>
+                    {[
+                      { label: 'Wishlists', path: '/wishlists' },
+                      { label: 'Saved carts', path: '/saved-carts' },
+                      { label: 'My reviews', path: '/my-reviews' },
+                      { label: 'Notifications', path: '/notifications' },
+                    ].map((item) => (
+                      <Link key={item.path} to={item.path} className="px-3 py-2.5 text-xs font-bold uppercase tracking-wider text-muted-foreground hover:text-foreground hover:bg-muted transition-colors">
+                        {item.label}
+                      </Link>
+                    ))}
                     <Link
                       to="/profile"
                       className="px-3 py-2.5 text-xs font-bold uppercase tracking-wider text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
@@ -284,7 +300,7 @@ export function Header() {
                         Seller Dashboard
                       </Link>
                     )}
-                    {(!user?.sellerStatus || user?.sellerStatus === 'NONE') && (
+                    {user?.sellerStatus !== 'APPROVED' && (
                       <Link
                         to="/become-seller"
                         className="px-3 py-2.5 text-xs font-bold uppercase tracking-wider text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
@@ -378,17 +394,17 @@ function SearchCommand({ onNavigate, variant = 'desktop' }: SearchCommandProps) 
             value={query}
             onValueChange={setQuery}
             onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
-              if (e.key === 'Enter') submit();
+              if (e.key === 'Enter' && query.trim()) { e.preventDefault(); submit(); }
             }}
           />
           <CommandList>
             <CommandEmpty>No results found.</CommandEmpty>
             <CommandGroup heading="Suggestions">
-              <CommandItem onSelect={() => onNavigate('/products')}>
+              <CommandItem onSelect={() => { onNavigate('/products'); setOpen(false); }}>
                 <Search className="mr-2 h-4 w-4" />
                 Browse all products
               </CommandItem>
-              <CommandItem onSelect={() => onNavigate('/categories')}>
+              <CommandItem onSelect={() => { onNavigate('/categories'); setOpen(false); }}>
                 <Search className="mr-2 h-4 w-4" />
                 Browse categories
               </CommandItem>
