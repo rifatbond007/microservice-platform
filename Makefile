@@ -107,7 +107,7 @@ build-%: ## Build one service (e.g., make build-auth)
 
 DOCKER_TAG ?= latest
 # Matches the image names the compose file uses.
-IMAGE_PREFIX ?= ghcr.io/rifatbond007/ecommerce-microservices-platform
+IMAGE_PREFIX ?= ghcr.io/rifatbond007/microservice-platform
 
 docker-build-all: $(SERVICES:%=docker-build-%) docker-build-frontend docker-build-migrate ## Build every image. Override tag: DOCKER_TAG=v1.0
 

@@ -45,7 +45,7 @@ services:
     ports: !reset []
 
   migrate:
-    image: ${IMAGE_PREFIX:-ghcr.io/rifatbond007/ecommerce-microservices-platform}/migrate:${IMAGE_TAG:-latest}
+    image: ${IMAGE_PREFIX:-ghcr.io/rifatbond007/microservice-platform}/migrate:${IMAGE_TAG:-latest}
     environment:
       DATABASE_BASE_URL: postgresql://postgres:postgres@postgres:5432/ecommerce
     depends_on:
@@ -54,7 +54,7 @@ services:
 
   gateway:
     <<: *service
-    image: ${IMAGE_PREFIX:-ghcr.io/rifatbond007/ecommerce-microservices-platform}/gateway:${IMAGE_TAG:-latest}
+    image: ${IMAGE_PREFIX:-ghcr.io/rifatbond007/microservice-platform}/gateway:${IMAGE_TAG:-latest}
     environment:
       <<: *env
       PORT: 3000
@@ -64,7 +64,7 @@ services:
 
   auth:
     <<: *service
-    image: ${IMAGE_PREFIX:-ghcr.io/rifatbond007/ecommerce-microservices-platform}/auth:${IMAGE_TAG:-latest}
+    image: ${IMAGE_PREFIX:-ghcr.io/rifatbond007/microservice-platform}/auth:${IMAGE_TAG:-latest}
     environment:
       <<: *env
       PORT: 3001
@@ -78,7 +78,7 @@ services:
 
   user:
     <<: *service
-    image: ${IMAGE_PREFIX:-ghcr.io/rifatbond007/ecommerce-microservices-platform}/user:${IMAGE_TAG:-latest}
+    image: ${IMAGE_PREFIX:-ghcr.io/rifatbond007/microservice-platform}/user:${IMAGE_TAG:-latest}
     environment:
       <<: *env
       PORT: 3002
@@ -86,7 +86,7 @@ services:
 
   product:
     <<: *service
-    image: ${IMAGE_PREFIX:-ghcr.io/rifatbond007/ecommerce-microservices-platform}/product:${IMAGE_TAG:-latest}
+    image: ${IMAGE_PREFIX:-ghcr.io/rifatbond007/microservice-platform}/product:${IMAGE_TAG:-latest}
     environment:
       <<: *env
       PORT: 3003
@@ -94,7 +94,7 @@ services:
 
   cart:
     <<: *service
-    image: ${IMAGE_PREFIX:-ghcr.io/rifatbond007/ecommerce-microservices-platform}/cart:${IMAGE_TAG:-latest}
+    image: ${IMAGE_PREFIX:-ghcr.io/rifatbond007/microservice-platform}/cart:${IMAGE_TAG:-latest}
     environment:
       <<: *env
       PORT: 3004
@@ -102,7 +102,7 @@ services:
 
   order:
     <<: *service
-    image: ${IMAGE_PREFIX:-ghcr.io/rifatbond007/ecommerce-microservices-platform}/order:${IMAGE_TAG:-latest}
+    image: ${IMAGE_PREFIX:-ghcr.io/rifatbond007/microservice-platform}/order:${IMAGE_TAG:-latest}
     environment:
       <<: *env
       PORT: 3005
@@ -110,7 +110,7 @@ services:
 
   payment:
     <<: *service
-    image: ${IMAGE_PREFIX:-ghcr.io/rifatbond007/ecommerce-microservices-platform}/payment:${IMAGE_TAG:-latest}
+    image: ${IMAGE_PREFIX:-ghcr.io/rifatbond007/microservice-platform}/payment:${IMAGE_TAG:-latest}
     environment:
       <<: *env
       PORT: 3006
@@ -120,7 +120,7 @@ services:
 
   notification:
     <<: *service
-    image: ${IMAGE_PREFIX:-ghcr.io/rifatbond007/ecommerce-microservices-platform}/notification:${IMAGE_TAG:-latest}
+    image: ${IMAGE_PREFIX:-ghcr.io/rifatbond007/microservice-platform}/notification:${IMAGE_TAG:-latest}
     environment:
       <<: *env
       PORT: 3007
@@ -134,7 +134,7 @@ services:
 
   search:
     <<: *service
-    image: ${IMAGE_PREFIX:-ghcr.io/rifatbond007/ecommerce-microservices-platform}/search:${IMAGE_TAG:-latest}
+    image: ${IMAGE_PREFIX:-ghcr.io/rifatbond007/microservice-platform}/search:${IMAGE_TAG:-latest}
     environment:
       <<: *env
       PORT: 3008
@@ -142,14 +142,14 @@ services:
 
   admin:
     <<: *service
-    image: ${IMAGE_PREFIX:-ghcr.io/rifatbond007/ecommerce-microservices-platform}/admin:${IMAGE_TAG:-latest}
+    image: ${IMAGE_PREFIX:-ghcr.io/rifatbond007/microservice-platform}/admin:${IMAGE_TAG:-latest}
     environment:
       <<: *env
       PORT: 3009
       DATABASE_URL: postgresql://postgres:postgres@postgres:5432/ecommerce?schema=admin_service&connection_limit=5
 
   frontend:
-    image: ${IMAGE_PREFIX:-ghcr.io/rifatbond007/ecommerce-microservices-platform}/frontend:${IMAGE_TAG:-latest}
+    image: ${IMAGE_PREFIX:-ghcr.io/rifatbond007/microservice-platform}/frontend:${IMAGE_TAG:-latest}
     restart: unless-stopped
     ports:
       - "${WEB_PORT:-8080}:8080"

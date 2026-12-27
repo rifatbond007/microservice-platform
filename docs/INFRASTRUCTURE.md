@@ -27,7 +27,7 @@ cd infra && docker compose -f docker-compose.yml -f docker-compose.apps.yml \
 | `docker/frontend.Dockerfile` | the static site on nginx, which also proxies `/api` to the gateway |
 | `docker/migrate.Dockerfile`  | syncs every Prisma schema, then exits |
 
-Build from the repo root, or use `make docker-build-<name>` / `make docker-build-all`. CI builds all 12 on every pull request and, once every other job passes, pushes them on `main` and on `v*` tags to `ghcr.io/rifatbond007/ecommerce-microservices-platform/<name>`, tagged `latest` (main only), `sha-<commit>` and the version.
+Build from the repo root, or use `make docker-build-<name>` / `make docker-build-all`. CI builds all 12 on every pull request and, once every other job passes, pushes them on `main` and on `v*` tags to `ghcr.io/rifatbond007/microservice-platform/<name>`, tagged `latest` (main only), `sha-<commit>` and the version.
 
 ### Services
 
