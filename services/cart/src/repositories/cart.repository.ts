@@ -13,7 +13,7 @@ export interface UpdateCartData {
   shippingTotal?: number;
   discountTotal?: number;
   total?: number;
-  couponCode?: string;
+  couponCode?: string | null;
 }
 
 export interface CreateCartItemData {
@@ -119,7 +119,7 @@ export class CartItemRepository {
 
   async findByCartAndProduct(cartId: string, productId: string, variantId?: string) {
     return prisma.cartItem.findFirst({
-      where: { cartId, productId, variantId: variantId || undefined },
+      where: { cartId, productId, variantId: variantId ?? null },
     });
   }
 

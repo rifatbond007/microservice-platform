@@ -19,7 +19,7 @@ import { Search, Trash2, Power, Star, Package, RefreshCw } from 'lucide-react';
 interface Product {
   id: string;
   name: string;
-  price: number;
+  basePrice: number;
   images: string[];
   category: { id: string; name: string } | null;
   isActive: boolean;
@@ -31,6 +31,7 @@ export function AdminProductsPage() {
   const { toast } = useToast();
   const [products, setProducts] = useState<Product[]>([]);
   const [search, setSearch] = useState('');
+  const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -43,10 +44,10 @@ export function AdminProductsPage() {
       setLoading(true);
       setError('');
       try {
-        const res = await adminApi.getProducts({ search: q, page: p, limit });
-        const data = (res.data ?? {}) as { products?: Product[]; total?: number };
-        setProducts(data.products ?? []);
-        setTotal(data.total ?? (data.products?.length ?? 0));
+        const res = await adminApi.getProducts({ search: q || undefined, page: p, limit });
+        const data = res.data as { products: Product[]; pagination: { total: number } };
+        setProducts(data.products);
+        setTotal(data.pagination.total);
       } catch (err) {
         setError(getErrorMessage(err, 'Failed to load products'));
       } finally {
@@ -57,12 +58,12 @@ export function AdminProductsPage() {
   );
 
   useEffect(() => {
-    fetchProducts(undefined, page);
-  }, [fetchProducts, page]);
+    fetchProducts(query, page);
+  }, [fetchProducts, query, page]);
 
   const handleSearch = () => {
     setPage(1);
-    fetchProducts(search, 1);
+    setQuery(search.trim());
   };
 
   const handleToggleActive = async (id: string, current: boolean) => {
@@ -167,7 +168,7 @@ export function AdminProductsPage() {
               <Button variant="outline" size="icon" onClick={handleSearch}>
                 <Search className="h-4 w-4" />
               </Button>
-              <Button variant="ghost" size="icon" onClick={() => fetchProducts(search, page)}>
+              <Button variant="ghost" size="icon" onClick={() => fetchProducts(query, page)}>
                 <RefreshCw className="h-4 w-4" />
               </Button>
             </div>
@@ -212,7 +213,7 @@ export function AdminProductsPage() {
                         )}
                       </TableCell>
                       <TableCell className="font-medium">{product.name}</TableCell>
-                      <TableCell className="font-medium">${product.price.toFixed(2)}</TableCell>
+                      <TableCell className="font-medium">${product.basePrice.toFixed(2)}</TableCell>
                       <TableCell className="text-muted-foreground">
                         {product.category?.name ? (
                           <Badge variant="secondary">{product.category.name}</Badge>

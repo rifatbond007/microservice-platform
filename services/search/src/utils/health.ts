@@ -63,11 +63,12 @@ async function checkPrisma(prisma: PrismaClient, timeoutMs: number): Promise<Hea
   try {
     await withTimeout(prisma.$queryRaw`SELECT 1`, timeoutMs, 'database');
     return { ok: true, latencyMs: Date.now() - started };
-  } catch (err) {
+  } catch {
     return {
       ok: false,
       latencyMs: Date.now() - started,
-      error: err instanceof Error ? err.message : String(err),
+      // Driver errors can name hosts and users; this endpoint is unauthenticated.
+      error: 'unavailable',
     };
   }
 }
@@ -80,11 +81,12 @@ async function checkRedis(redis: NonNullable<HealthDeps['redis']>, timeoutMs: nu
     }
     await withTimeout(redis.ping(), timeoutMs, 'redis');
     return { ok: true, latencyMs: Date.now() - started };
-  } catch (err) {
+  } catch {
     return {
       ok: false,
       latencyMs: Date.now() - started,
-      error: err instanceof Error ? err.message : String(err),
+      // Driver errors can name hosts and users; this endpoint is unauthenticated.
+      error: 'unavailable',
     };
   }
 }

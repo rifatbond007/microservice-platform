@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { variantsController } from './variants.controller';
 import { authenticate, requireAdminOrSeller, optionalAuth } from '../../middleware';
-import { validate } from '../../utils/validate';
+import { validate, validateId } from '../../utils/validate';
 import { createProductVariantSchema, updateProductVariantSchema } from './variants.validator';
 
 const router = Router();
@@ -22,7 +22,7 @@ const router = Router();
  *       200:
  *         description: List of variants
  */
-router.get('/product/:productId', optionalAuth, variantsController.getVariantsByProductId);
+router.get('/product/:productId', validateId('productId'), optionalAuth, variantsController.getVariantsByProductId);
 
 /**
  * @swagger
@@ -42,7 +42,7 @@ router.get('/product/:productId', optionalAuth, variantsController.getVariantsBy
  *       404:
  *         description: Variant not found
  */
-router.get('/:id', optionalAuth, variantsController.getVariantById);
+router.get('/:id', validateId(), optionalAuth, variantsController.getVariantById);
 
 /**
  * @swagger
@@ -107,7 +107,7 @@ router.post('/', authenticate, requireAdminOrSeller, validate(createProductVaria
  *       404:
  *         description: Variant not found
  */
-router.put('/:id', authenticate, requireAdminOrSeller, validate(updateProductVariantSchema), variantsController.updateVariant);
+router.put('/:id', authenticate, requireAdminOrSeller, validateId(), validate(updateProductVariantSchema), variantsController.updateVariant);
 
 /**
  * @swagger
@@ -129,6 +129,6 @@ router.put('/:id', authenticate, requireAdminOrSeller, validate(updateProductVar
  *       404:
  *         description: Variant not found
  */
-router.delete('/:id', authenticate, requireAdminOrSeller, variantsController.deleteVariant);
+router.delete('/:id', authenticate, requireAdminOrSeller, validateId(), variantsController.deleteVariant);
 
 export default router;

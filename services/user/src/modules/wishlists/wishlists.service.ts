@@ -1,6 +1,6 @@
 import { wishlistRepository } from '../../repositories';
-import { NotFoundError, ConflictError } from '../../utils/errors';
-import { logger } from '../../utils/logger';
+import { NotFoundError, ConflictError } from '@ecommerce/common';
+import { logger } from '../../lib/logger';
 import type { CreateWishlistInput, UpdateWishlistInput, AddWishlistItemInput } from './wishlists.validator';
 
 export interface WishlistItemResponse {
@@ -25,7 +25,7 @@ export interface WishlistResponse {
 export class WishlistsService {
   async getWishlists(userId: string): Promise<WishlistResponse[]> {
     const wishlists = await wishlistRepository.findByUserId(userId);
-    return wishlists.map(this.formatWishlistResponse);
+    return wishlists.map((wishlist) => this.formatWishlistResponse(wishlist));
   }
 
   async getWishlistById(id: string, userId: string): Promise<WishlistResponse> {
@@ -57,7 +57,10 @@ export class WishlistsService {
       throw new NotFoundError('Wishlist');
     }
 
-    const wishlist = await wishlistRepository.update(id, input);
+    const wishlist = await wishlistRepository.update(id, {
+      name: input.name,
+      isPublic: input.isPublic,
+    });
 
     logger.info('Wishlist updated', { userId, wishlistId: id });
 

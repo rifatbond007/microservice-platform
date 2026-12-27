@@ -1,117 +1,107 @@
 import { Prisma } from '@prisma/search';
 import prisma from './prisma.client';
-import { logger } from '../utils/logger';
+import type { IndexedProduct } from '../modules/search/search.types';
+import type { SearchQuery } from '../modules/search/search.validator';
+
+const ORDER_BY: Record<SearchQuery['sort'], Prisma.ProductSearchIndexOrderByWithRelationInput[]> = {
+  // There is no ranking score; by name is at least stable and predictable.
+  relevance: [{ name: 'asc' }, { id: 'asc' }],
+  newest: [{ createdAt: 'desc' }, { id: 'asc' }],
+  price_asc: [{ price: 'asc' }, { id: 'asc' }],
+  price_desc: [{ price: 'desc' }, { id: 'asc' }],
+};
+
+const toRow = (product: IndexedProduct) => ({
+  productId: product.id,
+  name: product.name,
+  slug: product.slug ?? null,
+  description: product.description ?? null,
+  categoryName: product.categoryName ?? null,
+  brandName: product.brandName ?? null,
+  sku: product.sku ?? null,
+  price: product.price,
+  imageUrl: product.imageUrl ?? null,
+  tags: product.tags ?? [],
+  isActive: product.isActive ?? true,
+});
 
 export class SearchIndexRepository {
-  async findByProductId(productId: string) {
-    return prisma.productSearchIndex.findUnique({ where: { productId } });
-  }
-
-  async upsert(productId: string, data: Prisma.ProductSearchIndexCreateInput) {
-    return prisma.productSearchIndex.upsert({
-      where: { productId },
-      create: data,
-      update: data,
+  async upsert(product: IndexedProduct): Promise<void> {
+    const row = toRow(product);
+    await prisma.productSearchIndex.upsert({
+      where: { productId: product.id },
+      create: row,
+      update: row,
     });
   }
 
-  async delete(productId: string) {
-    return prisma.productSearchIndex.delete({ where: { productId } });
+  /** Adds products that are not indexed yet and returns how many were added. */
+  async insertMissing(products: IndexedProduct[]): Promise<number> {
+    const { count } = await prisma.productSearchIndex.createMany({
+      data: products.map(toRow),
+      skipDuplicates: true,
+    });
+    return count;
   }
 
-  async search(query: string, options: {
-    category?: string;
-    minPrice?: number;
-    maxPrice?: number;
-    limit?: number;
-    offset?: number;
-  } = {}) {
-    const { category, minPrice, maxPrice, limit = 20, offset = 0 } = options;
+  /** Deleting a product that was never indexed is fine. */
+  async delete(productId: string): Promise<void> {
+    await prisma.productSearchIndex.deleteMany({ where: { productId } });
+  }
 
+  async isEmpty(): Promise<boolean> {
+    return (await prisma.productSearchIndex.findFirst({ select: { id: true } })) === null;
+  }
+
+  async search({ q, category, brand, minPrice, maxPrice, sort, page, limit }: SearchQuery) {
     const where: Prisma.ProductSearchIndexWhereInput = { isActive: true };
-
-    if (query) {
+    if (q) {
+      const contains = { contains: q, mode: 'insensitive' as const };
       where.OR = [
-        { name: { contains: query, mode: 'insensitive' } },
-        { description: { contains: query, mode: 'insensitive' } },
-        { categoryName: { contains: query, mode: 'insensitive' } },
-        { brandName: { contains: query, mode: 'insensitive' } },
-        { sku: { contains: query, mode: 'insensitive' } },
+        { name: contains },
+        { description: contains },
+        { categoryName: contains },
+        { brandName: contains },
+        { sku: contains },
       ];
     }
-
-    if (category) {
-      where.categoryName = { equals: category, mode: 'insensitive' };
-    }
-
+    if (category) where.categoryName = { equals: category, mode: 'insensitive' };
+    if (brand) where.brandName = { equals: brand, mode: 'insensitive' };
     if (minPrice !== undefined || maxPrice !== undefined) {
-      where.price = {};
-      if (minPrice !== undefined) where.price.gte = minPrice;
-      if (maxPrice !== undefined) where.price.lte = maxPrice;
+      where.price = { gte: minPrice, lte: maxPrice };
     }
 
     const [items, total] = await Promise.all([
       prisma.productSearchIndex.findMany({
         where,
-        orderBy: { name: 'asc' },
+        orderBy: ORDER_BY[sort],
         take: limit,
-        skip: offset,
+        skip: (page - 1) * limit,
       }),
       prisma.productSearchIndex.count({ where }),
     ]);
-
     return { items, total };
   }
 
-  async getCategories() {
-    const result = await prisma.productSearchIndex.findMany({
+  async getCategories(): Promise<string[]> {
+    const rows = await prisma.productSearchIndex.findMany({
       where: { isActive: true, categoryName: { not: null } },
       select: { categoryName: true },
       distinct: ['categoryName'],
       orderBy: { categoryName: 'asc' },
     });
-    return result
-      .map((r: { categoryName: string | null }) => r.categoryName)
-      .filter(Boolean) as string[];
+    return rows.map((row) => row.categoryName).filter((name): name is string => name !== null);
   }
 
-  async getSuggestions(prefix: string, limit = 5) {
-    return prisma.productSearchIndex.findMany({
-      where: {
-        isActive: true,
-        name: { startsWith: prefix, mode: 'insensitive' },
-      },
+  async getSuggestions(prefix: string, limit: number): Promise<string[]> {
+    const rows = await prisma.productSearchIndex.findMany({
+      where: { isActive: true, name: { startsWith: prefix, mode: 'insensitive' } },
       select: { name: true },
+      distinct: ['name'],
       take: limit,
       orderBy: { name: 'asc' },
     });
-  }
-
-  async count() {
-    return prisma.productSearchIndex.count({ where: { isActive: true } });
-  }
-
-  async syncAllFromProducts(products: Array<{
-    id: string; name: string; slug?: string; description?: string;
-    categoryName?: string; brandName?: string; sku?: string;
-    price: number; imageUrl?: string; tags?: string[]; isActive?: boolean;
-  }>) {
-    for (const product of products) {
-      await this.upsert(product.id, {
-        productId: product.id,
-        name: product.name,
-        slug: product.slug,
-        description: product.description,
-        categoryName: product.categoryName,
-        brandName: product.brandName,
-        sku: product.sku,
-        price: product.price,
-        imageUrl: product.imageUrl,
-        tags: (product.tags || []) as any,
-        isActive: product.isActive ?? true,
-      });
-    }
-    logger.info(`Synced ${products.length} products to search index`);
+    return rows.map((row) => row.name);
   }
 }
 

@@ -66,18 +66,12 @@ Types: `feat`, `fix`, `docs`, `style`, `refactor`, `test`, `chore`, `perf`.
 
 ```bash
 make setup                                       # once after rebasing on main
-make verify-deep                                 # lint + typecheck + tests
+make lint build test                             # shared packages and all services
 bash scripts/api-test.sh                         # full live API walk-through
 cd frontend && npm run build                     # ensure it bundles
 ```
 
-> **Prisma gotcha:** because `@prisma/client` is hoisted to the root `node_modules`, the last service to run `prisma generate` "wins". When building or testing one service in isolation, always regenerate first:
->
-> ```bash
-> (cd services/<name> && npx prisma generate) && make build-<name> && make test-<name>
-> ```
->
-> `make setup` does this for you in sequence, but mixing `make test-<a>` and `make build-<b>` back-to-back without a `prisma generate` will produce stale-model TypeScript errors.
+> Each service generates its Prisma client into its own `node_modules/@prisma/<name>`. `npm install` regenerates all of them; after editing a schema run `npm run prisma:generate`.
 
 ## Reviewer checklist
 

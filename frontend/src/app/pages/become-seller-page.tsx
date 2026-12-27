@@ -1,33 +1,37 @@
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Navigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { sellerApi } from '@/lib/api';
+import { sellerApi, getErrorMessage } from '@/lib/api';
+import { useAuthStore } from '@/store/auth-store';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
-import { Store, AlertCircle, Building2, Phone, FileText, ArrowRight, CheckCircle2 } from 'lucide-react';
+import { Store, AlertCircle, ArrowRight } from 'lucide-react';
 
 export function BecomeSellerPage() {
-  const navigate = useNavigate();
-  const [form, setForm] = useState({ businessName: '', description: '', phone: '' });
+  const { user, checkAuth } = useAuthStore();
+  const status = user?.sellerStatus ?? 'NONE';
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+
+  // An admin may have decided since the profile was last loaded.
+  useEffect(() => { checkAuth(); }, [checkAuth]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setSubmitting(true);
     try {
-      await sellerApi.becomeSeller(form);
-      navigate('/seller');
-    } catch (err: any) {
-      setError(err.response?.data?.error?.message || 'Failed to submit seller application');
+      await sellerApi.becomeSeller();
+      await checkAuth();
+    } catch (err) {
+      setError(getErrorMessage(err, 'Failed to submit seller application'));
     } finally {
       setSubmitting(false);
     }
   };
+
+  if (status === 'APPROVED') return <Navigate to="/seller" replace />;
 
   return (
     <div className="container mx-auto flex items-center justify-center min-h-[calc(100vh-200px)] px-4 py-8">
@@ -49,7 +53,11 @@ export function BecomeSellerPage() {
             </motion.div>
             <CardTitle className="text-2xl">Become a Seller</CardTitle>
             <CardDescription className="text-base">
-              Fill out the form below to start selling on our platform
+              {status === 'PENDING'
+                ? 'Your application is waiting for review. You will be able to list products once an admin approves it.'
+                : status === 'REJECTED'
+                  ? 'Your last application was not approved. You can apply again.'
+                  : 'Apply to list and sell your products. An admin reviews every application.'}
             </CardDescription>
           </CardHeader>
           <Separator />
@@ -69,68 +77,12 @@ export function BecomeSellerPage() {
                 )}
               </AnimatePresence>
 
-              <div className="space-y-2">
-                <Label htmlFor="businessName" className="text-sm font-medium flex items-center gap-2">
-                  <Building2 className="h-4 w-4 text-muted-foreground" />
-                  Business Name
-                </Label>
-                <Input
-                  id="businessName"
-                  value={form.businessName}
-                  onChange={e => setForm({ ...form, businessName: e.target.value })}
-                  placeholder="Your business or brand name"
-                  required
-                  className="h-11 rounded-lg shadow-sm"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="description" className="text-sm font-medium flex items-center gap-2">
-                  <FileText className="h-4 w-4 text-muted-foreground" />
-                  Description
-                </Label>
-                <textarea
-                  id="description"
-                  value={form.description}
-                  onChange={e => setForm({ ...form, description: e.target.value })}
-                  placeholder="Tell us about your business and what you plan to sell"
-                  rows={4}
-                  required
-                  className="flex h-24 w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 resize-none shadow-sm"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="phone" className="text-sm font-medium flex items-center gap-2">
-                  <Phone className="h-4 w-4 text-muted-foreground" />
-                  Phone Number
-                </Label>
-                <Input
-                  id="phone"
-                  type="tel"
-                  value={form.phone}
-                  onChange={e => setForm({ ...form, phone: e.target.value })}
-                  placeholder="+1 (555) 000-0000"
-                  required
-                  className="h-11 rounded-lg shadow-sm"
-                />
-              </div>
-
-              <div className="rounded-xl bg-gradient-to-br from-primary/[0.03] to-accent/[0.03] border border-primary/10 p-4 mt-2">
-                <div className="flex items-start gap-3">
-                  <CheckCircle2 className="h-5 w-5 text-primary shrink-0 mt-0.5" />
-                  <div className="text-xs text-muted-foreground space-y-1">
-                    <p>By applying, you agree to our <span className="text-primary underline underline-offset-2 cursor-pointer">Seller Terms</span> and <span className="text-primary underline underline-offset-2 cursor-pointer">Marketplace Policies</span>.</p>
-                    <p>We'll review your application and get back to you within 2-3 business days.</p>
-                  </div>
-                </div>
-              </div>
             </CardContent>
             <CardFooter className="flex-col space-y-3 pt-2 pb-6">
               <Button
                 type="submit"
                 className="w-full h-12 rounded-xl shadow-sm text-base"
-                disabled={submitting}
+                disabled={submitting || status === 'PENDING'}
               >
                 {submitting ? (
                   <>
@@ -139,7 +91,7 @@ export function BecomeSellerPage() {
                   </>
                 ) : (
                   <>
-                    Submit Application
+                    {status === 'PENDING' ? 'Application pending' : 'Submit Application'}
                     <ArrowRight className="h-4 w-4 ml-2" />
                   </>
                 )}

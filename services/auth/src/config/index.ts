@@ -4,7 +4,8 @@ import dotenv from 'dotenv';
 // ts-node-dev process, but preserve NODE_ENV because test runners and process
 // managers use it to describe the current runtime environment.
 const runtimeNodeEnv = process.env.NODE_ENV;
-dotenv.config({ override: true });
+// A stray .env must never override real settings in production.
+dotenv.config({ override: process.env.NODE_ENV !== 'production' });
 if (runtimeNodeEnv) {
   process.env.NODE_ENV = runtimeNodeEnv;
 }
@@ -40,7 +41,7 @@ if (
 // INTER_SERVICE_SECRET — shared HMAC key used to verify that requests
 // reaching this service originated from the gateway (not an attacker
 // forging identity headers on the internal network). See
-// services/auth/src/utils/verify.ts for the verifier.
+// packages/inter-service/src/signature.ts for the verifier.
 const INTER_SERVICE_SECRET_PLACEHOLDER = '__SETME_INTER_SERVICE_SECRET_IN_PROD__';
 const interServiceSecret =
   process.env.INTER_SERVICE_SECRET || INTER_SERVICE_SECRET_PLACEHOLDER;
@@ -97,6 +98,11 @@ export const config = {
 
   redis: {
     url: process.env.REDIS_URL || 'redis://localhost:6379',
+  },
+
+  rabbitmq: {
+    url: process.env.RABBITMQ_URL || 'amqp://localhost:5672',
+    exchange: process.env.RABBITMQ_EXCHANGE || 'ecommerce.events',
   },
 
   jwt: {

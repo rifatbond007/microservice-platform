@@ -11,7 +11,7 @@ interface Category {
   id: string;
   name: string;
   slug: string;
-  image?: string;
+  imageUrl?: string | null;
   children?: Category[];
 }
 
@@ -35,7 +35,7 @@ export function CategoriesPage() {
     setError('');
     try {
       const r = await api.get('/categories/tree');
-      setCategories(r.data.categories || []);
+      setCategories(r.data);
     } catch {
       setError('Failed to load categories');
     } finally {
@@ -122,10 +122,10 @@ export function CategoriesPage() {
                 <CardContent className="p-0">
                   <div className="p-5 border-b bg-gradient-to-r from-muted/50 to-muted/30">
                     <div className="flex items-center gap-4">
-                      {cat.image ? (
+                      {cat.imageUrl ? (
                         <div className="overflow-hidden rounded-xl">
                           <img
-                            src={cat.image}
+                            src={cat.imageUrl}
                             alt={cat.name}
                             className="w-14 h-14 rounded-xl object-cover group-hover:scale-110 transition-transform duration-500"
                           />

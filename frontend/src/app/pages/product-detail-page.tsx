@@ -1,8 +1,8 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { ChevronLeft, Minus, Plus, ShoppingCart, Star } from 'lucide-react';
-import { productApi } from '@/lib/api';
+import { ChevronLeft, Minus, Plus, Heart, ShoppingCart, Star } from 'lucide-react';
+import { productApi, userApi, getErrorMessage } from '@/lib/api';
 import { useAuthStore } from '@/store/auth-store';
 import { useCartStore } from '@/store/cart-store';
 import { useToast } from '@/components/ui/toast';
@@ -15,9 +15,11 @@ interface Product {
   id: string;
   name: string;
   description: string;
-  /** Product basePrice is a stringified Decimal from the API. */
-  basePrice: string;
-  compareAtPrice?: string | null;
+  basePrice: number;
+  compareAtPrice?: number | null;
+  variants?: { id: string; name: string; price: number; isActive?: boolean }[];
+  /** Units available; null when stock is not tracked. */
+  stock?: number | null;
   images: string[];
   category?: { name: string };
   /** 0..5 average rating, from the catalog `Product.averageRating` column. */
@@ -35,21 +37,36 @@ export function ProductDetailPage() {
   const [loading, setLoading] = useState(true);
   const [qty, setQty] = useState(1);
   const [adding, setAdding] = useState(false);
+  const [variantId, setVariantId] = useState('');
   const [selectedImage, setSelectedImage] = useState(0);
 
   useEffect(() => {
     if (!id) return;
     setLoading(true);
-    productApi.getProduct(id).then(r => setProduct(r.data.product || r.data)).catch(console.error).finally(() => setLoading(false));
+    productApi.getProduct(id).then(r => setProduct(r.data)).catch(console.error).finally(() => setLoading(false));
   }, [id]);
 
   const handleAddToCart = async () => {
     if (!isAuthenticated) { navigate('/login'); return; }
     setAdding(true);
     try {
-      await useCartStore.getState().addItem(id!, qty);
+      await useCartStore.getState().addItem(id!, qty, variantId || undefined);
       toast({ title: 'Added to cart', description: `${product?.name} × ${qty}` });
-    } catch (e) { console.error(e); setAdding(false); }
+    } catch (e) {
+      toast({ title: 'Could not add to cart', description: getErrorMessage(e), variant: 'destructive' });
+    } finally { setAdding(false); }
+  };
+
+  const handleSave = async () => {
+    if (!isAuthenticated) { navigate('/login'); return; }
+    try {
+      const { data: lists } = await userApi.getWishlists();
+      const list = lists[0] ?? (await userApi.createWishlist('My wishlist')).data;
+      await userApi.addWishlistItem(list.id, id!);
+      toast({ title: 'Saved to wishlist', description: product?.name });
+    } catch (e) {
+      toast({ title: 'Could not save', description: getErrorMessage(e), variant: 'destructive' });
+    }
   };
 
   if (loading) return (
@@ -78,7 +95,11 @@ export function ProductDetailPage() {
     </div>
   );
 
-  const price = Number(product.basePrice);
+  const variants = (product.variants ?? []).filter((v) => v.isActive !== false);
+  const images = product.images ?? [];
+  const soldOut = product.stock === 0;
+  const maxQty = product.stock ?? 99;
+  const price = variants.find((v) => v.id === variantId)?.price ?? product.basePrice;
   const comparePrice = product.compareAtPrice ? Number(product.compareAtPrice) : undefined;
   const discount = comparePrice && comparePrice > 0
     ? Math.round((1 - price / comparePrice) * 100)
@@ -87,7 +108,7 @@ export function ProductDetailPage() {
   // Round to nearest half-star for the fill calculation, then split
   // into full / empty stars for the icon row. Default to 0 (no stars)
   // when the product is new or the API didn't return a rating.
-  const rating = typeof product.averageRating === 'number' ? product.averageRating : 0;
+  const rating = product.averageRating ?? 0;
   const filledStars = Math.round(rating);
   const reviewCount = product.reviewCount ?? 0;
 
@@ -104,8 +125,8 @@ export function ProductDetailPage() {
           transition={{ duration: 0.4 }}
         >
           <div className="aspect-square bg-muted rounded-2xl overflow-hidden mb-4 relative">
-            {product.images[selectedImage] ? (
-              <img src={product.images[selectedImage]} alt={product.name} className="w-full h-full object-cover" />
+            {images[selectedImage] ? (
+              <img src={images[selectedImage]} alt={product.name} className="w-full h-full object-cover" />
             ) : (
               <div className="w-full h-full flex items-center justify-center text-muted-foreground">No Image</div>
             )}
@@ -113,9 +134,9 @@ export function ProductDetailPage() {
               <Badge variant="destructive" className="absolute top-4 left-4 text-sm px-3 py-1">-{discount}%</Badge>
             )}
           </div>
-          {product.images.length > 1 && (
+          {images.length > 1 && (
             <div className="flex gap-2">
-              {product.images.map((img, i) => (
+              {images.map((img, i) => (
                 <button
                   key={i}
                   onClick={() => setSelectedImage(i)}
@@ -174,10 +195,25 @@ export function ProductDetailPage() {
 
           <p className="text-muted-foreground leading-relaxed mb-6">{product.description}</p>
 
+          {variants.length > 0 && (
+            <div className="mb-6">
+              <label htmlFor="variant" className="text-sm font-medium block mb-2">Option</label>
+              <select id="variant" value={variantId} onChange={(e) => setVariantId(e.target.value)} className="rounded-xl border border-input bg-background px-3 py-2 text-sm">
+                <option value="">Standard · ${product.basePrice.toFixed(2)}</option>
+                {variants.map((v) => <option key={v.id} value={v.id}>{v.name} · ${v.price.toFixed(2)}</option>)}
+              </select>
+            </div>
+          )}
+
+          {product.stock != null && product.stock <= 10 && (
+            <p className="text-sm font-medium mb-4">{soldOut ? 'Out of stock' : `Only ${product.stock} left`}</p>
+          )}
+
           <div className="flex items-center gap-4 mb-6">
             <span className="text-sm font-medium">Quantity:</span>
             <div className="flex items-center border rounded-full">
               <button
+                aria-label="Decrease quantity"
                 onClick={() => setQty(Math.max(1, qty - 1))}
                 className="h-10 w-10 flex items-center justify-center hover:bg-muted rounded-full transition-colors"
               >
@@ -185,7 +221,8 @@ export function ProductDetailPage() {
               </button>
               <span className="w-10 text-center font-medium">{qty}</span>
               <button
-                onClick={() => setQty(qty + 1)}
+                aria-label="Increase quantity"
+                onClick={() => setQty(Math.min(maxQty, qty + 1))}
                 className="h-10 w-10 flex items-center justify-center hover:bg-muted rounded-full transition-colors"
               >
                 <Plus className="h-4 w-4" />
@@ -194,18 +231,21 @@ export function ProductDetailPage() {
           </div>
 
           <div className="flex items-center gap-3">
-            <Button size="lg" className="rounded-full px-8 gap-2" onClick={handleAddToCart} disabled={adding}>
+            <Button size="lg" className="rounded-full px-8 gap-2" onClick={handleAddToCart} disabled={adding || soldOut}>
               <ShoppingCart className="h-5 w-5" />
-              {adding ? 'Adding...' : 'Add to Cart'}
+              {adding ? 'Adding...' : soldOut ? 'Out of stock' : 'Add to Cart'}
             </Button>
             <Button variant="outline" size="lg" className="rounded-full px-8" onClick={() => navigate(`/products/${id}/reviews`)}>
               Reviews
+            </Button>
+            <Button variant="outline" size="icon" className="rounded-full h-11 w-11" onClick={handleSave} aria-label="Save to wishlist">
+              <Heart className="h-5 w-5" />
             </Button>
           </div>
 
           <div className="mt-8 grid grid-cols-3 gap-4">
             {[
-              { label: 'Free Shipping', desc: 'On orders over $50' },
+              { label: 'Free Shipping', desc: 'Standard delivery' },
               { label: 'Easy Returns', desc: '30-day return policy' },
               { label: 'Secure Checkout', desc: 'SSL encrypted' },
             ].map(({ label, desc }) => (

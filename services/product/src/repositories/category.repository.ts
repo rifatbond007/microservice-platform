@@ -20,13 +20,17 @@ export interface UpdateCategoryData {
   displayOrder?: number;
 }
 
+// Only products a shopper can actually see are counted.
+const _count = { select: { products: { where: { isActive: true } } } };
+
 export class CategoryRepository {
   async findById(id: string) {
     return prisma.category.findUnique({
       where: { id },
       include: {
-        parent: true,
-        children: true,
+        parent: { include: { _count } },
+        children: { include: { _count }, orderBy: { displayOrder: 'asc' } },
+        _count,
       },
     });
   }
@@ -35,9 +39,11 @@ export class CategoryRepository {
     return prisma.category.findUnique({
       where: { slug },
       include: {
-        parent: true,
+        parent: { include: { _count } },
+        _count,
         children: {
           where: { isActive: true },
+          include: { _count },
           orderBy: { displayOrder: 'asc' },
         },
       },
@@ -54,22 +60,11 @@ export class CategoryRepository {
     return prisma.category.findMany({
       where: includeInactive ? {} : { isActive: true },
       include: {
-        parent: true,
+        parent: { include: { _count } },
+        _count,
         children: {
           where: { isActive: true },
-          orderBy: { displayOrder: 'asc' },
-        },
-      },
-      orderBy: { displayOrder: 'asc' },
-    });
-  }
-
-  async findRootCategories() {
-    return prisma.category.findMany({
-      where: { parentId: null, isActive: true },
-      include: {
-        children: {
-          where: { isActive: true },
+          include: { _count },
           orderBy: { displayOrder: 'asc' },
         },
       },
@@ -88,6 +83,7 @@ export class CategoryRepository {
         isActive: data.isActive ?? true,
         displayOrder: data.displayOrder ?? 0,
       },
+      include: { _count },
     });
   }
 
@@ -95,6 +91,7 @@ export class CategoryRepository {
     return prisma.category.update({
       where: { id },
       data,
+      include: { _count },
     });
   }
 

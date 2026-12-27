@@ -55,7 +55,7 @@
         "types/*"
       ],
       "@prisma/payment": [
-        "../node_modules/.prisma/payment"
+        "../node_modules/@prisma/payment"
       ]
     }
   },

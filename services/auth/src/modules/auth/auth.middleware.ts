@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { verifyAccessToken, JwtPayload } from '../../utils/jwt';
-import { UnauthorizedError } from '../../utils/errors';
+import { ForbiddenError, UnauthorizedError } from '@ecommerce/common';
+import { userRepository } from '../../repositories';
 
 export interface AuthenticatedRequest extends Request {
   user?: JwtPayload;
@@ -47,13 +48,25 @@ export const optionalAuth = (
   next();
 };
 
-export const requireAdmin = (
+/** Checks the stored role, so a demoted admin loses access before the token expires. */
+export const requireAdmin = async (
   req: AuthenticatedRequest,
   _res: Response,
   next: NextFunction
 ) => {
-  if (!req.user || req.user.role !== 'admin') {
-    return next(new UnauthorizedError('Admin access required'));
+  try {
+    if (!req.user) {
+      throw new UnauthorizedError('Authentication required');
+    }
+    const user = await userRepository.findById(req.user.userId);
+    if (!user || !user.isActive) {
+      throw new UnauthorizedError('Account not found or disabled');
+    }
+    if (user.role !== 'admin') {
+      throw new ForbiddenError('Admin access required');
+    }
+    next();
+  } catch (error) {
+    next(error);
   }
-  next();
 };

@@ -3,7 +3,8 @@ import { ordersRoutes, adminRoutes } from '../modules';
 
 const router = Router();
 
-router.use('/orders', ordersRoutes);
+// Before /orders, whose /:id would otherwise swallow "admin".
 router.use('/orders/admin', adminRoutes);
+router.use('/orders', ordersRoutes);
 
 export default router;

@@ -1,7 +1,6 @@
 import express, { Application } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
-import rateLimit from 'express-rate-limit';
 import { config } from './config';
 import routes from './routes';
 import {
@@ -38,20 +37,6 @@ export const createApp = (): Application => {
       },
     })
   );
-  app.use(express.urlencoded({ extended: true }));
-
-  const limiter = rateLimit({
-    windowMs: config.rateLimit.windowMs,
-    max: config.rateLimit.maxRequests,
-    message: {
-      success: false,
-      error: {
-        code: 'RATE_LIMIT_EXCEEDED',
-        message: 'Too many requests, please try again later.',
-      },
-    },
-  });
-  app.use('/api', limiter);
 
   // /live = process-up only (LB restart decisions).
   // /ready = deep check; pings Postgres, returns 503 on failure (LB routing).
@@ -64,7 +49,6 @@ export const createApp = (): Application => {
   app.get('/ready', readiness);
   app.get('/health', health);
 
-  // @ts-expect-error — swagger-ui-express types lag Express 4.22
   app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 
   // Gate every /api/v1/* request on a valid inter-service HMAC.

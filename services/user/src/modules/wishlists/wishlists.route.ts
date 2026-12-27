@@ -1,8 +1,8 @@
 import { Router } from 'express';
 import { wishlistsController } from './wishlists.controller';
 import { authenticate } from '../../middleware';
-import { validate, validateParams } from '../../utils/validate';
-import { createWishlistSchema, updateWishlistSchema, wishlistIdSchema, addWishlistItemSchema } from './wishlists.validator';
+import { validate, validateParams, validateQuery } from '../../utils/validate';
+import { createWishlistSchema, updateWishlistSchema, wishlistIdSchema, wishlistItemParamsSchema, wishlistItemQuerySchema, addWishlistItemSchema } from './wishlists.validator';
 
 const router = Router();
 
@@ -207,6 +207,6 @@ router.post('/:id/items', authenticate, validateParams(wishlistIdSchema), valida
  *       '404':
  *         description: Wishlist or item not found
  */
-router.delete('/:id/items/:productId', authenticate, validateParams(wishlistIdSchema), wishlistsController.removeItem);
+router.delete('/:id/items/:productId', authenticate, validateParams(wishlistItemParamsSchema), validateQuery(wishlistItemQuerySchema), wishlistsController.removeItem);
 
 export default router;

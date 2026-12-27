@@ -6,7 +6,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/ui/badge';
-import { Package, ShoppingCart, DollarSign, Plus, TrendingUp } from 'lucide-react';
+import { Package, ShoppingCart, DollarSign, Plus, TrendingUp, Clock } from 'lucide-react';
 
 const containerVariants = {
   hidden: { opacity: 0 },
@@ -29,39 +29,43 @@ const statCards = [
   {
     label: 'Total Products',
     icon: Package,
-    value: (s: { products: number }) => s.products,
+    value: (s: SellerStats) => s.totalProducts,
   },
   {
     label: 'Total Orders',
     icon: ShoppingCart,
-    value: (s: { orders: number }) => s.orders,
+    value: (s: SellerStats) => s.totalOrders,
   },
   {
     label: 'Revenue',
     icon: DollarSign,
-    value: (s: { revenue: number }) => `$${s.revenue.toFixed(2)}`,
+    value: (s: SellerStats) => `$${s.totalRevenue.toFixed(2)}`,
   },
   {
-    label: 'Rating',
-    icon: TrendingUp,
-    value: (s: { rating: number }) => s.rating?.toFixed(1) ?? '—',
+    label: 'Pending orders',
+    icon: Clock,
+    value: (s: SellerStats) => s.pendingOrders,
   },
 ];
 
 interface SellerStats {
-  products: number;
-  orders: number;
-  revenue: number;
-  rating: number;
+  totalProducts: number;
+  totalOrders: number;
+  totalRevenue: number;
+  pendingOrders: number;
+}
+
+interface SellerOrder {
+  id: string;
+  orderNumber: string;
+  status: string;
+  createdAt: string;
+  items: { id: string; name: string; quantity: number; totalPrice: number }[];
 }
 
 export function SellerDashboardPage() {
-  const [stats, setStats] = useState<SellerStats>({
-    products: 0,
-    orders: 0,
-    revenue: 0,
-    rating: 0,
-  });
+  const [stats, setStats] = useState<SellerStats | null>(null);
+  const [orders, setOrders] = useState<SellerOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -69,15 +73,10 @@ export function SellerDashboardPage() {
     let cancelled = false;
     const fetchStats = async () => {
       try {
-        const res = await sellerApi.getStats();
+        const [statsRes, ordersRes] = await Promise.all([sellerApi.getStats(), sellerApi.getOrders({ limit: 10 })]);
         if (cancelled) return;
-        const data = (res.data ?? {}) as Partial<SellerStats>;
-        setStats({
-          products: data.products ?? 0,
-          orders: data.orders ?? 0,
-          revenue: data.revenue ?? 0,
-          rating: data.rating ?? 0,
-        });
+        setStats(statsRes.data);
+        setOrders(ordersRes.data.orders);
       } catch {
         if (!cancelled) setError('Failed to load dashboard stats');
       } finally {
@@ -140,7 +139,7 @@ export function SellerDashboardPage() {
                   <p className="text-xs font-bold uppercase tracking-widest text-muted-foreground">{card.label}</p>
                   <Icon className="h-4 w-4 text-muted-foreground" />
                 </div>
-                <p className="text-3xl font-bold tracking-tight">{card.value(stats)}</p>
+                <p className="text-3xl font-bold tracking-tight">{stats ? card.value(stats) : '—'}</p>
               </CardContent>
             </Card>
           );
@@ -158,6 +157,27 @@ export function SellerDashboardPage() {
             <Plus className="mr-2 h-4 w-4" /> Add Product
           </Button>
         </Link>
+      </motion.div>
+
+      <motion.div variants={itemVariants} className="mt-10">
+        <h2 className="text-xl font-bold mb-4">Recent orders</h2>
+        <Card>
+          <CardContent className="p-0 divide-y divide-border">
+            {orders.length === 0 && <p className="p-6 text-sm text-muted-foreground">No orders for your products yet.</p>}
+            {orders.map((order) => (
+              <div key={order.id} className="flex items-center justify-between gap-4 p-4">
+                <div className="min-w-0">
+                  <p className="text-sm font-bold">{order.orderNumber}</p>
+                  <p className="text-xs text-muted-foreground truncate">{order.items.map((i) => `${i.name} × ${i.quantity}`).join(', ')}</p>
+                </div>
+                <div className="flex items-center gap-4 shrink-0">
+                  <Badge variant="secondary" className="capitalize">{order.status}</Badge>
+                  <span className="text-sm font-bold">${order.items.reduce((sum, i) => sum + i.totalPrice, 0).toFixed(2)}</span>
+                </div>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
       </motion.div>
     </motion.div>
   );

@@ -3,7 +3,8 @@ import dotenv from 'dotenv';
 // Force .env to override anything in process.env. Same fix as the gateway,
 // auth, and the rest of the services — see PUKU.md "ts-node-dev env-collision
 // gotcha".
-dotenv.config({ override: true });
+// A stray .env must never override real settings in production.
+dotenv.config({ override: process.env.NODE_ENV !== 'production' });
 
 
 // Fail-fast: refuse to boot in production without a real JWT_SECRET.
@@ -36,7 +37,7 @@ if (
 // INTER_SERVICE_SECRET — shared HMAC key used to verify that requests
 // reaching this service originated from the gateway (not an attacker
 // forging identity headers on the internal network). See
-// services/payment/src/utils/verify.ts for the verifier.
+// packages/inter-service/src/signature.ts for the verifier.
 const INTER_SERVICE_SECRET_PLACEHOLDER = '__SETME_INTER_SERVICE_SECRET_IN_PROD__';
 const interServiceSecret =
   process.env.INTER_SERVICE_SECRET || INTER_SERVICE_SECRET_PLACEHOLDER;
@@ -97,6 +98,10 @@ export const config = {
   notificationService: {
     url: process.env.NOTIFICATION_SERVICE_URL || 'http://localhost:3007',
   },
+
+  // No real provider is integrated. Outside production the mock is always on;
+  // in production it must be enabled on purpose (demo deployments only).
+  allowMockPayments: !isProd || process.env.ALLOW_MOCK_PAYMENTS === 'true',
 
   stripe: {
     secretKey: process.env.STRIPE_SECRET_KEY || '',

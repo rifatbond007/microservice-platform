@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import { adminController } from './admin.controller';
 import { authenticate, requireAdmin } from '../../middleware';
+import { validateParams } from '../../utils/validate';
+import { userIdSchema } from '../addresses/addresses.validator';
 
 const router = Router();
 
@@ -22,5 +24,13 @@ const router = Router();
  *       '403': { description: Forbidden }
  */
 router.get('/stats', authenticate, requireAdmin, adminController.getUserStats);
+
+router.get(
+  '/:userId/addresses',
+  authenticate,
+  requireAdmin,
+  validateParams(userIdSchema),
+  adminController.getUserAddresses
+);
 
 export default router;

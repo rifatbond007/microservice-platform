@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { adminApi, authApi, getErrorMessage } from '@/lib/api';
+import { adminApi, getErrorMessage } from '@/lib/api';
 import { useToast } from '@/components/ui/toast';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -18,14 +18,17 @@ import { Search, Check, X, Users, RefreshCw } from 'lucide-react';
 
 interface User {
   id: string;
-  name: string;
+  username: string;
+  firstName?: string | null;
+  lastName?: string | null;
   email: string;
   role: string;
-  status: string;
+  isActive: boolean;
   sellerStatus: string;
-  avatar: string | null;
   createdAt: string;
 }
+
+const displayName = (u: User) => [u.firstName, u.lastName].filter(Boolean).join(' ') || u.username;
 
 const roleOptions = [
   { label: 'User', value: 'user' },
@@ -46,17 +49,15 @@ function roleBadge(role: string) {
   return <Badge variant="secondary">User</Badge>;
 }
 
-function statusBadge(status: string) {
-  const s = status?.toLowerCase();
-  if (s === 'active') return <Badge variant="success">Active</Badge>;
-  if (s === 'pending') return <Badge variant="warning">Pending</Badge>;
-  return <Badge variant="destructive">Inactive</Badge>;
+function statusBadge(isActive: boolean) {
+  return isActive ? <Badge variant="success">Active</Badge> : <Badge variant="destructive">Inactive</Badge>;
 }
 
 export function AdminUsersPage() {
   const { toast } = useToast();
   const [users, setUsers] = useState<User[]>([]);
   const [search, setSearch] = useState('');
+  const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -68,10 +69,10 @@ export function AdminUsersPage() {
       setLoading(true);
       setError('');
       try {
-        const res = await adminApi.getUsers({ search: q, page: p, limit });
-        const data = (res.data ?? {}) as { users?: User[]; total?: number };
-        setUsers(data.users ?? []);
-        setTotal(data.total ?? (data.users?.length ?? 0));
+        const res = await adminApi.getUsers({ search: q || undefined, page: p, limit });
+        const data = res.data as { users: User[]; pagination: { total: number } };
+        setUsers(data.users);
+        setTotal(data.pagination.total);
       } catch (err) {
         setError(getErrorMessage(err, 'Failed to load users'));
       } finally {
@@ -82,12 +83,12 @@ export function AdminUsersPage() {
   );
 
   useEffect(() => {
-    fetchUsers(undefined, page);
-  }, [fetchUsers, page]);
+    fetchUsers(query, page);
+  }, [fetchUsers, query, page]);
 
   const handleSearch = () => {
     setPage(1);
-    fetchUsers(search, 1);
+    setQuery(search.trim());
   };
 
   const handleRoleChange = async (userId: string, newRole: string) => {
@@ -106,9 +107,19 @@ export function AdminUsersPage() {
     }
   };
 
+  const handleActive = async (user: User) => {
+    if (user.isActive && !window.confirm(`Deactivate ${user.email}? They will be signed out.`)) return;
+    try {
+      await adminApi.updateUser(user.id, { isActive: !user.isActive });
+      setUsers((prev) => prev.map((u) => (u.id === user.id ? { ...u, isActive: !user.isActive } : u)));
+    } catch (err) {
+      toast({ title: 'Update failed', description: getErrorMessage(err), variant: 'destructive' });
+    }
+  };
+
   const handleSellerApprove = async (userId: string) => {
     try {
-      await authApi.adminApproveSeller(userId);
+      await adminApi.approveSeller(userId);
       setUsers((prev) =>
         prev.map((u) =>
           u.id === userId ? { ...u, sellerStatus: 'APPROVED' } : u
@@ -126,7 +137,7 @@ export function AdminUsersPage() {
 
   const handleSellerReject = async (userId: string) => {
     try {
-      await authApi.adminRejectSeller(userId);
+      await adminApi.rejectSeller(userId);
       setUsers((prev) =>
         prev.map((u) =>
           u.id === userId ? { ...u, sellerStatus: 'REJECTED' } : u
@@ -195,7 +206,7 @@ export function AdminUsersPage() {
               <Button variant="outline" size="icon" onClick={handleSearch}>
                 <Search className="h-4 w-4" />
               </Button>
-              <Button variant="ghost" size="icon" onClick={() => fetchUsers(search, page)}>
+              <Button variant="ghost" size="icon" onClick={() => fetchUsers(query, page)}>
                 <RefreshCw className="h-4 w-4" />
               </Button>
             </div>
@@ -229,14 +240,14 @@ export function AdminUsersPage() {
                       <TableCell>
                         <div className="flex items-center gap-3">
                           <Avatar className="h-9 w-9">
-                            <AvatarFallback>{getInitials(user.name)}</AvatarFallback>
+                            <AvatarFallback>{getInitials(displayName(user))}</AvatarFallback>
                           </Avatar>
-                          <span className="font-medium text-sm">{user.name}</span>
+                          <span className="font-medium text-sm">{displayName(user)}</span>
                         </div>
                       </TableCell>
                       <TableCell className="text-muted-foreground">{user.email}</TableCell>
                       <TableCell>{roleBadge(user.role)}</TableCell>
-                      <TableCell>{statusBadge(user.status)}</TableCell>
+                      <TableCell>{statusBadge(user.isActive)}</TableCell>
                       <TableCell>
                         {user.sellerStatus === 'APPROVED' && <Badge variant="success">Approved</Badge>}
                         {user.sellerStatus === 'PENDING' && <Badge variant="warning">Pending</Badge>}
@@ -251,6 +262,7 @@ export function AdminUsersPage() {
                       <TableCell className="text-right">
                         <div className="flex items-center gap-2 justify-end">
                           <Select
+                            value={user.role}
                             onValueChange={(value) => handleRoleChange(user.id, value)}
                           >
                             <SelectTrigger className="h-8 w-[120px]">
@@ -264,6 +276,7 @@ export function AdminUsersPage() {
                               ))}
                             </SelectContent>
                           </Select>
+                          <Button variant="ghost" size="sm" onClick={() => handleActive(user)}>{user.isActive ? 'Deactivate' : 'Activate'}</Button>
                           {user.sellerStatus === 'PENDING' && (
                             <>
                               <Button

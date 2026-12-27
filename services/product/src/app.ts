@@ -26,7 +26,6 @@ export const createApp = (): Express => {
       },
     })
   );
-  app.use(express.urlencoded({ extended: true }));
 
   // /live = process-up only (LB restart decisions).
   // /ready = deep check; pings Postgres, returns 503 on failure (LB routing).
@@ -39,7 +38,6 @@ export const createApp = (): Express => {
   app.get('/ready', readiness);
   app.get('/health', health);
 
-  // @ts-expect-error — swagger-ui-express types lag Express 4.22
   app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 
   // Gate every /api/v1/* request on a valid inter-service HMAC.

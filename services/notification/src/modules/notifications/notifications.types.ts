@@ -21,3 +21,10 @@ export interface CreateNotificationInput {
   data?: Record<string, unknown>;
   status?: string;
 }
+
+export interface NotificationPage {
+  notifications: NotificationResponse[];
+  pagination: { total: number; limit: number; offset: number };
+  /** Unread across the whole inbox, whatever page or filter was asked for. */
+  unreadCount: number;
+}

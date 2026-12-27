@@ -1,8 +1,10 @@
 import { Response, NextFunction } from 'express';
 import { prisma } from '../../repositories/prisma.client';
 import { AuthenticatedRequest } from '../../middleware';
+import { addressesService } from '../addresses/addresses.service';
 
-type Period = 'day' | 'week' | 'month' | 'year';
+const PERIODS = ['day', 'week', 'month', 'year'] as const;
+type Period = (typeof PERIODS)[number];
 
 function periodStart(period: Period): Date {
   const now = new Date();
@@ -18,7 +20,7 @@ export class AdminController {
   /** GET /users/admin/stats?period=week — used by the admin dashboard. */
   async getUserStats(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
-      const period = (req.query.period as Period) || 'week';
+      const period = PERIODS.includes(req.query.period as Period) ? (req.query.period as Period) : 'week';
       const since = periodStart(period);
 
       const [total, fresh] = await Promise.all([
@@ -30,6 +32,16 @@ export class AdminController {
         success: true,
         data: { total, new: fresh },
       });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /** GET /users/admin/:userId/addresses */
+  async getUserAddresses(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+    try {
+      const addresses = await addressesService.getAddresses(req.params.userId);
+      res.status(200).json({ success: true, data: addresses });
     } catch (error) {
       next(error);
     }

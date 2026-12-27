@@ -1,6 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { motion } from 'framer-motion';
-import { sellerApi } from '@/lib/api';
+import { productApi, sellerApi, getErrorMessage } from '@/lib/api';
+import { Pagination } from '@/components/pagination';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -14,8 +15,9 @@ interface Product {
   id: string;
   name: string;
   description?: string;
-  price: number;
-  stock: number;
+  basePrice: number;
+  stock: number | null;
+  isActive: boolean;
   images: string[];
   categoryId?: string;
   sku?: string;
@@ -50,7 +52,8 @@ const itemVariants = {
   },
 };
 
-function stockBadge(stock: number) {
+function stockBadge(stock: number | null) {
+  if (stock === null) return <Badge variant="secondary">Stock not tracked</Badge>;
   if (stock <= 0) return <Badge variant="destructive">Out of stock</Badge>;
   if (stock <= 5) return <Badge variant="warning">{stock} left</Badge>;
   return <Badge variant="success">{stock} in stock</Badge>;
@@ -58,43 +61,51 @@ function stockBadge(stock: number) {
 
 export function SellerProductsPage() {
   const [products, setProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<{ id: string; name: string }[]>([]);
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState({ total: 0, totalPages: 1 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<ProductForm>(emptyForm);
+  const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const fetchProducts = async () => {
-    setLoading(true);
+  const fetchProducts = useCallback(async () => {
     try {
-      const { data } = await sellerApi.getProducts();
-      setProducts(data.products || []);
+      const { data } = await sellerApi.getProducts({ page, limit: 20 });
+      setProducts(data.products);
+      setPagination(data.pagination);
       setError('');
     } catch {
       setError('Failed to load products');
     } finally {
       setLoading(false);
     }
-  };
+  }, [page]);
+
+  useEffect(() => { fetchProducts(); }, [fetchProducts]);
 
   useEffect(() => {
-    fetchProducts();
+    productApi.getCategories().then((r) => setCategories(r.data)).catch(() => setError('Failed to load categories'));
   }, []);
 
   const openCreate = () => {
     setEditingId(null);
     setForm(emptyForm);
+    setFormError('');
     setDialogOpen(true);
   };
 
   const openEdit = (product: Product) => {
     setEditingId(product.id);
+    setFormError('');
     setForm({
       name: product.name,
       description: product.description || '',
-      price: String(product.price),
-      stock: String(product.stock),
+      price: String(product.basePrice),
+      stock: product.stock === null ? '' : String(product.stock),
       imageUrl: product.images?.[0] || '',
       categoryId: product.categoryId || '',
       sku: product.sku || '',
@@ -105,15 +116,17 @@ export function SellerProductsPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
+    setFormError('');
     try {
       const payload = {
         name: form.name,
         description: form.description,
-        price: parseFloat(form.price),
-        stock: parseInt(form.stock, 10),
-        imageUrl: form.imageUrl,
-        categoryId: form.categoryId || undefined,
-        sku: form.sku || undefined,
+        basePrice: parseFloat(form.price),
+        stock: form.stock === '' ? undefined : parseInt(form.stock, 10),
+        // The form edits the cover image; keep the others.
+        images: [form.imageUrl, ...(products.find((p) => p.id === editingId)?.images ?? []).slice(1)].filter(Boolean),
+        categoryId: form.categoryId,
+        sku: form.sku,
       };
       if (editingId) {
         await sellerApi.updateProduct(editingId, payload);
@@ -122,8 +135,8 @@ export function SellerProductsPage() {
       }
       setDialogOpen(false);
       await fetchProducts();
-    } catch {
-      setError('Failed to save product');
+    } catch (err) {
+      setFormError(getErrorMessage(err, 'Failed to save product'));
     } finally {
       setSubmitting(false);
     }
@@ -170,7 +183,7 @@ export function SellerProductsPage() {
       <motion.div variants={itemVariants} className="flex items-center justify-between mb-8">
         <div>
           <h1 className="text-3xl font-bold tracking-tight">My Products</h1>
-          <p className="text-muted-foreground mt-1">{products.length} product{products.length !== 1 ? 's' : ''} listed</p>
+          <p className="text-muted-foreground mt-1">{pagination.total} product{pagination.total !== 1 ? 's' : ''} listed</p>
         </div>
         <Button onClick={openCreate} className="rounded-full shadow-sm">
           <Plus className="mr-2 h-4 w-4" /> Add Product
@@ -200,7 +213,7 @@ export function SellerProductsPage() {
               <Card className="overflow-hidden transition-shadow hover:shadow-md">
                 <CardContent className="flex items-center gap-4 p-4">
                   <div className="w-16 h-16 bg-muted rounded-lg flex-shrink-0 flex items-center justify-center text-xs text-muted-foreground overflow-hidden">
-                    {p.images[0] ? (
+                    {p.images?.[0] ? (
                       <img src={p.images[0]} alt={p.name} className="w-full h-full object-cover" />
                     ) : (
                       <Package className="h-6 w-6" />
@@ -209,7 +222,7 @@ export function SellerProductsPage() {
                   <div className="flex-1 min-w-0">
                     <p className="font-medium truncate">{p.name}</p>
                     <p className="text-sm text-muted-foreground mt-0.5">
-                      ${p.price.toFixed(2)}
+                      ${p.basePrice.toFixed(2)}
                     </p>
                     <div className="mt-1">{stockBadge(p.stock)}</div>
                   </div>
@@ -225,6 +238,8 @@ export function SellerProductsPage() {
           ))}
         </motion.div>
       )}
+
+      <Pagination page={page} totalPages={pagination.totalPages} onPageChange={setPage} />
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="sm:max-w-[500px]">
@@ -253,7 +268,7 @@ export function SellerProductsPage() {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="stock">Stock</Label>
-                <Input id="stock" type="number" min="0" value={form.stock} onChange={e => setForm({ ...form, stock: e.target.value })} required placeholder="0" />
+                <Input id="stock" type="number" min="0" value={form.stock} onChange={e => setForm({ ...form, stock: e.target.value })} required={!editingId} placeholder="0" />
               </div>
             </div>
             <div className="space-y-2">
@@ -262,14 +277,18 @@ export function SellerProductsPage() {
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label htmlFor="categoryId">Category ID</Label>
-                <Input id="categoryId" value={form.categoryId} onChange={e => setForm({ ...form, categoryId: e.target.value })} placeholder="Optional" />
+                <Label htmlFor="categoryId">Category</Label>
+                <select id="categoryId" required value={form.categoryId} onChange={e => setForm({ ...form, categoryId: e.target.value })} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm">
+                  <option value="" disabled>Choose…</option>
+                  {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
               </div>
               <div className="space-y-2">
                 <Label htmlFor="sku">SKU</Label>
-                <Input id="sku" value={form.sku} onChange={e => setForm({ ...form, sku: e.target.value })} placeholder="Optional" />
+                <Input id="sku" value={form.sku} onChange={e => setForm({ ...form, sku: e.target.value })} required placeholder="ABC-001" />
               </div>
             </div>
+            {formError && <p role="alert" className="text-sm text-destructive">{formError}</p>}
             <Button type="submit" className="w-full rounded-full" disabled={submitting}>
               {submitting ? 'Saving...' : editingId ? 'Update Product' : 'Create Product'}
             </Button>

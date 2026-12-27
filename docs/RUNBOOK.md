@@ -9,13 +9,14 @@ make infra-status              # show container status
 make infra-up                  # start infra (with health waits)
 make infra-down                # stop infra
 
-make dev-all                   # start every service + frontend
+make dev-all                   # start all 10 services (frontend: cd frontend && npm run dev)
 make dev-<name>                # start one service
 
 # Run tests
-make test                      # all services (needs infra)
+make test                      # all services (database is mocked)
 make test-<name>               # one service
 bash scripts/api-test.sh       # live API smoke test (needs infra + services)
+node scripts/flow-test.mjs     # sell, buy, pay and ship through a running stack
 
 # Prisma
 (cd services/auth && npx prisma generate)
@@ -43,7 +44,7 @@ cd services/<name>
 npx prisma generate
 ```
 
-If the schema in the DB has drifted (e.g., a `db push` was skipped), `npx prisma db push --accept-data-loss`. In production, prefer `prisma migrate deploy`.
+If the schema in the DB has drifted (e.g., a `db push` was skipped), run `make db-<name>`. If Prisma warns about data loss, read what it would drop or which duplicates block a new unique index before passing `--accept-data-loss`. In production, prefer `prisma migrate deploy`.
 
 ## Incident: RabbitMQ consumer stuck
 
@@ -51,14 +52,14 @@ Symptom: `product.created` events published, but `search` doesn't reflect new pr
 
 1. `docker exec ecommerce-rabbitmq rabbitmqctl list_queues name messages_ready messages_unacknowledged`
 2. If `messages_unacknowledged > 0` on `search.product.index`, restart the search container: `docker compose restart search` (Compose) or `pkill -f "ts-node-dev.*search"` (dev).
-3. Increase prefetch in `services/search/src/events/rabbitmq.service.ts` if you see sustained backlog.
+3. Increase prefetch in `packages/events/src` if you see sustained backlog.
 
 ## Incident: cart shows wrong totals
 
 Cause candidate: `TAX_RATE` env drift between cart (3004) and order (3005) after a config change.
 
 1. Confirm both services read `TAX_RATE` via `config.tax.rate`.
-2. Restart them after the env update: `make stop && make dev-cart make-dev-order` (or restart the containers).
+2. Restart them after the env update: `make stop && make dev-all` (or restart the containers).
 
 ## Incident: webhook signature fails
 

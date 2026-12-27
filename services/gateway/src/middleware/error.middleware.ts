@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
-import { AppError } from '../utils/errors';
-import { logger } from '../utils/logger';
+import { AppError } from '@ecommerce/common';
+import { logger } from '../lib/logger';
 
 /**
  * Canonical error envelope (matches all other services).
@@ -37,7 +37,7 @@ export const errorMiddleware = (
   } else {
     statusCode = 500;
     code = 'INTERNAL_SERVER_ERROR';
-    message = err.message || 'Internal Server Error';
+    message = process.env.NODE_ENV === 'production' ? 'Internal Server Error' : err.message;
   }
 
   const errorBody: Record<string, unknown> = { code, message };
@@ -46,9 +46,9 @@ export const errorMiddleware = (
     errorBody.stack = err.stack;
   }
 
-  logger.error(`[${req.method}] ${req.path} - ${statusCode}: ${message}`, {
-    stack: err.stack,
-    body: req.body,
+  // Never log the body: it carries passwords and tokens.
+  logger[statusCode >= 500 ? 'error' : 'warn'](`[${req.method}] ${req.path} - ${statusCode}: ${message}`, {
+    ...(statusCode >= 500 && { stack: err.stack }),
     params: req.params,
     query: req.query,
   });

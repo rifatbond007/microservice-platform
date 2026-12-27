@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { randomUUID } from 'crypto';
 import type { PrismaClient } from '@prisma/payment';
+import { logger } from '../lib/logger';
 
 export interface HealthCheckResult {
   ok: boolean;
@@ -64,10 +65,12 @@ async function checkPrisma(prisma: PrismaClient, timeoutMs: number): Promise<Hea
     await withTimeout(prisma.$queryRaw`SELECT 1`, timeoutMs, 'database');
     return { ok: true, latencyMs: Date.now() - started };
   } catch (err) {
+    // /health is public: the cause goes to the log, not the response.
+    logger.warn('Health check failed', { error: err instanceof Error ? err.message : String(err) });
     return {
       ok: false,
       latencyMs: Date.now() - started,
-      error: err instanceof Error ? err.message : String(err),
+      error: 'unavailable',
     };
   }
 }
@@ -81,10 +84,12 @@ async function checkRedis(redis: NonNullable<HealthDeps['redis']>, timeoutMs: nu
     await withTimeout(redis.ping(), timeoutMs, 'redis');
     return { ok: true, latencyMs: Date.now() - started };
   } catch (err) {
+    // /health is public: the cause goes to the log, not the response.
+    logger.warn('Health check failed', { error: err instanceof Error ? err.message : String(err) });
     return {
       ok: false,
       latencyMs: Date.now() - started,
-      error: err instanceof Error ? err.message : String(err),
+      error: 'unavailable',
     };
   }
 }

@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Star, ThumbsUp } from 'lucide-react';
+import { Star, ThumbsUp, Trash2 } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
-import { userApi } from '@/lib/api';
+import { productApi, userApi } from '@/lib/api';
 import { useToast } from '@/components/ui/toast';
 import { getErrorMessage } from '@/lib/api';
 
@@ -12,11 +12,10 @@ interface Review {
   id: string;
   productId: string;
   productName?: string;
-  productSlug?: string;
   rating: number;
   title?: string;
-  comment?: string;
-  helpful?: number;
+  content?: string;
+  helpfulCount?: number;
   createdAt?: string;
 }
 
@@ -31,20 +30,15 @@ export function MyReviewsPage() {
     const load = async () => {
       setLoading(true);
       try {
-        // userApi.getReviews requires productId; we don't have one. Call api directly via endpoint
-        const res = await fetch(
-          `${import.meta.env.VITE_API_URL || '/api/v1'}/users/me/reviews`,
-          {
-            headers: {
-              Authorization: `Bearer ${localStorage.getItem('token') || ''}`,
-            },
-          }
+        const { data } = (await userApi.getMyReviews()) as { data: Review[] };
+        const ids = [...new Set(data.map((r) => r.productId))];
+        const names = new Map(
+          await Promise.all(
+            // A product may have been removed since; the review still shows.
+            ids.map((id) => productApi.getProduct(id).then((p) => [id, p.data.name] as const, () => [id, undefined] as const))
+          )
         );
-        if (!res.ok) throw new Error('Failed to fetch reviews');
-        const json = await res.json();
-        if (cancelled) return;
-        const data = (json.data ?? json) as { reviews?: Review[] };
-        setReviews(data.reviews ?? []);
+        if (!cancelled) setReviews(data.map((r) => ({ ...r, productName: names.get(r.productId) })));
       } catch (err) {
         toast({
           title: 'Failed to load reviews',
@@ -61,20 +55,14 @@ export function MyReviewsPage() {
     };
   }, [toast]);
 
-  const handleHelpful = async (id: string) => {
+  const handleDelete = async (id: string) => {
+    if (!window.confirm('Delete this review?')) return;
     setBusy(id);
     try {
-      await userApi.markReviewHelpful(id);
-      setReviews((prev) =>
-        prev.map((r) => (r.id === id ? { ...r, helpful: (r.helpful ?? 0) + 1 } : r))
-      );
-      toast({ title: 'Marked as helpful', variant: 'success' as const });
+      await userApi.deleteReview(id);
+      setReviews((prev) => prev.filter((r) => r.id !== id));
     } catch (err) {
-      toast({
-        title: 'Failed',
-        description: getErrorMessage(err),
-        variant: 'destructive',
-      });
+      toast({ title: 'Could not delete the review', description: getErrorMessage(err), variant: 'destructive' });
     } finally {
       setBusy(null);
     }
@@ -140,21 +128,19 @@ export function MyReviewsPage() {
                           {review.title}
                         </p>
                       )}
-                      {review.comment && (
+                      {review.content && (
                         <p className="mt-1 text-sm text-muted-foreground">
-                          {review.comment}
+                          {review.content}
                         </p>
                       )}
                       <Separator className="my-3" />
                       <div className="flex items-center gap-2">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleHelpful(review.id)}
-                          disabled={busy === review.id}
-                        >
+                        <span className="inline-flex items-center text-xs text-muted-foreground">
                           <ThumbsUp className="mr-2 h-3.5 w-3.5" />
-                          Helpful{review.helpful ? ` (${review.helpful})` : ''}
+                          {review.helpfulCount ?? 0} found this helpful
+                        </span>
+                        <Button variant="ghost" size="sm" className="ml-auto" onClick={() => handleDelete(review.id)} disabled={busy === review.id}>
+                          <Trash2 className="mr-2 h-3.5 w-3.5" /> Delete
                         </Button>
                       </div>
                     </div>

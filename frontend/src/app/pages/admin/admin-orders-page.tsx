@@ -12,17 +12,12 @@ import {
 import { Pagination } from '@/components/pagination';
 import { ShoppingCart, Package, RefreshCw, X } from 'lucide-react';
 
-interface OrderItem {
-  id: string;
-  quantity: number;
-  price: number;
-  product: { name: string };
-}
-
 interface Order {
   id: string;
-  user: { id: string; name: string; email: string };
-  items: OrderItem[];
+  orderNumber: string;
+  userId: string;
+  userEmail?: string | null;
+  items: { id: string }[];
   total: number;
   status: string;
   createdAt: string;
@@ -38,12 +33,13 @@ const statusVariantMap: Record<string, 'warning' | 'default' | 'secondary' | 'su
 };
 
 const filterStatuses = ['', 'pending', 'confirmed', 'processing', 'shipped', 'delivered', 'cancelled'];
-const transitionOptions = [
-  { label: 'Confirm', value: 'confirmed' },
-  { label: 'Ship', value: 'shipped' },
-  { label: 'Deliver', value: 'delivered' },
-  { label: 'Cancel', value: 'cancelled' },
-];
+/** Mirrors the order service: only these moves are accepted. Cancelling has its own button. */
+const nextStatus: Record<string, { label: string; value: string }[]> = {
+  pending: [{ label: 'Confirm', value: 'confirmed' }],
+  confirmed: [{ label: 'Process', value: 'processing' }],
+  processing: [{ label: 'Ship', value: 'shipped' }],
+  shipped: [{ label: 'Deliver', value: 'delivered' }],
+};
 
 export function AdminOrdersPage() {
   const { toast } = useToast();
@@ -62,12 +58,12 @@ export function AdminOrdersPage() {
       try {
         const res = await adminApi.getOrders({
           status,
-          page: p,
           limit,
+          offset: (p - 1) * limit,
         });
-        const data = (res.data ?? {}) as { orders?: Order[]; total?: number };
-        setOrders(data.orders ?? []);
-        setTotal(data.total ?? (data.orders?.length ?? 0));
+        const data = res.data as { orders: Order[]; pagination: { total: number } };
+        setOrders(data.orders);
+        setTotal(data.pagination.total);
       } catch (err) {
         setError(getErrorMessage(err, 'Failed to load orders'));
       } finally {
@@ -207,10 +203,10 @@ export function AdminOrdersPage() {
                   {orders.map((order) => (
                     <TableRow key={order.id}>
                       <TableCell className="font-mono text-sm font-medium">
-                        #{order.id.slice(0, 8)}
+                        {order.orderNumber}
                       </TableCell>
                       <TableCell>
-                        {order.user?.name ?? order.user?.email ?? 'Unknown'}
+                        {order.userEmail ?? order.userId.slice(0, 8)}
                       </TableCell>
                       <TableCell className="text-muted-foreground">
                         {order.items?.length ?? 0} item{(order.items?.length ?? 0) !== 1 ? 's' : ''}
@@ -228,20 +224,21 @@ export function AdminOrdersPage() {
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="flex items-center gap-2 justify-end">
-                          <Select
+                          {nextStatus[order.status] && <Select
+                            value=""
                             onValueChange={(value) => handleStatusChange(order.id, value)}
                           >
                             <SelectTrigger className="h-8 w-36 text-xs">
                               <SelectValue placeholder="Change status..." />
                             </SelectTrigger>
                             <SelectContent>
-                              {transitionOptions.map((t) => (
+                              {nextStatus[order.status].map((t) => (
                                 <SelectItem key={t.value} value={t.value}>
                                   {t.label}
                                 </SelectItem>
                               ))}
                             </SelectContent>
-                          </Select>
+                          </Select>}
                           {order.status !== 'cancelled' && order.status !== 'delivered' && (
                             <Button
                               variant="ghost"

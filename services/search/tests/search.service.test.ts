@@ -1,97 +1,170 @@
-import { describe, it, expect, beforeEach, jest } from '@jest/globals';
-import type { Mock } from 'jest';
+const mockIndex = {
+  search: jest.fn(),
+  getCategories: jest.fn(),
+  getSuggestions: jest.fn(),
+  upsert: jest.fn(),
+  delete: jest.fn(),
+  isEmpty: jest.fn(),
+  insertMissing: jest.fn(),
+};
+const mockLogs = { log: jest.fn(), getTrending: jest.fn(), recordClick: jest.fn() };
+const mockRequest = jest.fn();
+const mockSubscribe = jest.fn();
 
-const mockSearchIndexSearch = jest.fn() as Mock<Promise<any>, [string, any]>;
-const mockSearchIndexGetCategories = jest.fn() as Mock<Promise<string[]>, []>;
-const mockSearchIndexGetSuggestions = jest.fn() as Mock<Promise<{ name: string }[]>, [string, number]>;
-const mockSearchLogLog = jest.fn() as Mock<Promise<any>, [any]>;
-const mockSearchLogGetTrending = jest.fn() as Mock<Promise<{ query: string; count: number }[]>, [number]>;
+jest.mock('../src/repositories', () => ({ searchIndexRepository: mockIndex, searchLogRepository: mockLogs }));
+jest.mock('axios', () => ({ __esModule: true, default: { request: mockRequest } }));
+jest.mock('@ecommerce/events', () => ({ createEventBus: () => ({ subscribe: mockSubscribe }) }));
 
-jest.mock('../src/repositories/search-index.repository', () => ({
-  searchIndexRepository: {
-    search: mockSearchIndexSearch,
-    getCategories: mockSearchIndexGetCategories,
-    getSuggestions: mockSearchIndexGetSuggestions,
-  },
-}));
+import { searchService } from '../src/modules/search/search.service';
+import { handleProductEvent, subscribeToProductEvents } from '../src/modules/search/product-events';
+import { backfillIfEmpty } from '../src/modules/search/backfill';
+import { searchQuerySchema } from '../src/modules/search/search.validator';
 
-jest.mock('../src/repositories/search-log.repository', () => ({
-  searchLogRepository: {
-    log: mockSearchLogLog,
-    getTrending: mockSearchLogGetTrending,
-  },
-}));
+const PRODUCT_ID = '11111111-1111-4111-8111-111111111111';
+const row = {
+  id: 'index-row',
+  productId: PRODUCT_ID,
+  name: 'Desk Lamp',
+  slug: 'desk-lamp',
+  description: null,
+  categoryName: 'Lighting',
+  brandName: null,
+  sku: 'SKU-1',
+  price: '19.99',
+  currency: 'USD',
+  imageUrl: 'https://img/1.png',
+  tags: ['light'],
+  isActive: true,
+};
+const query = (input: Record<string, string>) => searchQuerySchema.parse(input);
 
-describe('SearchService', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
+beforeEach(() => {
+  jest.resetAllMocks();
+  mockIndex.search.mockResolvedValue({ items: [row], total: 21 });
+  mockIndex.getCategories.mockResolvedValue(['Lighting']);
+  mockLogs.log.mockResolvedValue({ id: 'log-1' });
+});
+
+describe('search', () => {
+  it('returns product-shaped results with the product id', async () => {
+    const result = await searchService.search(query({ q: 'lamp', page: '2', limit: '10' }));
+    expect(result.products[0]).toMatchObject({
+      id: PRODUCT_ID,
+      name: 'Desk Lamp',
+      slug: 'desk-lamp',
+      basePrice: 19.99,
+      images: ['https://img/1.png'],
+    });
+    expect(result.pagination).toEqual({ page: 2, limit: 10, total: 21, totalPages: 3 });
+    expect(result.categories).toEqual(['Lighting']);
   });
 
-  describe('search', () => {
-    it('should return search results and categories', async () => {
-      const { searchService } = await import('../src/modules/search/search.service');
-
-      mockSearchIndexSearch.mockResolvedValue({
-        items: [
-          {
-            id: 'idx-1',
-            productId: 'prod-1',
-            name: 'Test Product',
-            slug: 'test-product',
-            description: 'A test product',
-            categoryName: 'Electronics',
-            brandName: 'TestBrand',
-            sku: 'TST-001',
-            price: 29.99,
-            currency: 'USD',
-            imageUrl: 'http://example.com/img.jpg',
-            tags: ['test'],
-            isActive: true,
-          },
-        ],
-        total: 1,
-      });
-      mockSearchIndexGetCategories.mockResolvedValue(['Electronics']);
-      mockSearchLogLog.mockResolvedValue({ id: 'log-1' });
-
-      const result = await searchService.search('test', {});
-
-      expect(result.results).toHaveLength(1);
-      expect(result.results[0].name).toBe('Test Product');
-      expect(result.total).toBe(1);
-      expect(result.categories).toEqual(['Electronics']);
-    });
+  it('returns an empty image list when there is no image', async () => {
+    mockIndex.search.mockResolvedValue({ items: [{ ...row, imageUrl: null }], total: 1 });
+    expect((await searchService.search(query({ q: 'x' }))).products[0].images).toEqual([]);
   });
 
-  describe('getTrending', () => {
-    it('should return trending searches', async () => {
-      const { searchService } = await import('../src/modules/search/search.service');
-
-      mockSearchLogGetTrending.mockResolvedValue([
-        { query: 'laptop', count: 42 },
-        { query: 'phone', count: 30 },
-      ]);
-
-      const result = await searchService.getTrending();
-
-      expect(result.trending).toHaveLength(2);
-      expect(result.trending[0].query).toBe('laptop');
-    });
+  it('clamps the page size', () => {
+    expect(query({ q: 'x', limit: '9999' }).limit).toBe(100);
+    expect(query({ q: 'x', limit: '-4' }).limit).toBe(1);
   });
 
-  describe('getSuggestions', () => {
-    it('should return autocomplete suggestions', async () => {
-      const { searchService } = await import('../src/modules/search/search.service');
+  it('logs only the first page, and works when logging fails', async () => {
+    await searchService.search(query({ q: 'lamp', page: '2' }), 'u1');
+    expect(mockLogs.log).not.toHaveBeenCalled();
+    expect((await searchService.search(query({ q: 'lamp' }), 'u1')).logId).toBe('log-1');
+    mockLogs.log.mockRejectedValue(new Error('db'));
+    expect((await searchService.search(query({ q: 'lamp' }), 'u1')).logId).toBeNull();
+  });
+});
 
-      mockSearchIndexGetSuggestions.mockResolvedValue([
-        { name: 'iPhone 15' },
-        { name: 'iPhone Case' },
-      ]);
+describe('click log', () => {
+  it('passes the caller as owner and answers 404 for a foreign log', async () => {
+    mockLogs.recordClick.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    await searchService.logClick('u1', PRODUCT_ID, 'log-1');
+    expect(mockLogs.recordClick).toHaveBeenCalledWith('log-1', 'u1', PRODUCT_ID);
+    await expect(searchService.logClick('u2', PRODUCT_ID, 'log-1')).rejects.toMatchObject({ statusCode: 404 });
+  });
+});
 
-      const result = await searchService.getSuggestions('iph');
+describe('product events', () => {
+  const event = {
+    id: PRODUCT_ID,
+    name: 'Desk Lamp',
+    slug: 'desk-lamp',
+    description: null,
+    categoryName: 'Lighting',
+    brandName: null,
+    sku: 'SKU-1',
+    price: 19.99,
+    imageUrl: null,
+    tags: ['light'],
+    isActive: false,
+  };
 
-      expect(result.suggestions).toHaveLength(2);
-      expect(result.suggestions[0]).toBe('iPhone 15');
-    });
+  it('subscribes to every product event', async () => {
+    await subscribeToProductEvents();
+    expect(mockSubscribe).toHaveBeenCalledWith('search.product.index', ['product.*'], handleProductEvent);
+  });
+
+  it.each(['product.created', 'product.updated', 'product.inventory_changed'])('indexes on %s', async (key) => {
+    await handleProductEvent(key, event);
+    expect(mockIndex.upsert).toHaveBeenCalledWith(event);
+  });
+
+  it('removes on product.deleted', async () => {
+    await handleProductEvent('product.deleted', { id: PRODUCT_ID });
+    expect(mockIndex.delete).toHaveBeenCalledWith(PRODUCT_ID);
+  });
+
+  it('throws on a bad payload and on a failed write', async () => {
+    await expect(handleProductEvent('product.updated', { id: PRODUCT_ID })).rejects.toThrow();
+    mockIndex.upsert.mockRejectedValue(new Error('db down'));
+    await expect(handleProductEvent('product.updated', event)).rejects.toThrow('db down');
+  });
+});
+
+describe('backfill', () => {
+  const product = {
+    id: PRODUCT_ID,
+    name: 'Desk Lamp',
+    slug: 'desk-lamp',
+    description: null,
+    sku: 'SKU-1',
+    basePrice: 19.99,
+    images: ['https://img/1.png'],
+    tags: [],
+    isActive: true,
+    category: { name: 'Lighting' },
+    brand: null,
+  };
+
+  it('does nothing when the index has products', async () => {
+    mockIndex.isEmpty.mockResolvedValue(false);
+    await expect(backfillIfEmpty()).resolves.toBe(0);
+    expect(mockRequest).not.toHaveBeenCalled();
+  });
+
+  it('copies every page with signed internal requests', async () => {
+    mockIndex.isEmpty.mockResolvedValue(true);
+    mockIndex.insertMissing.mockResolvedValue(1);
+    mockRequest.mockResolvedValue({ data: { data: { products: [product], pagination: { totalPages: 2 } } } });
+    await expect(backfillIfEmpty()).resolves.toBe(2);
+    expect(mockRequest.mock.calls.map(([r]) => r.url)).toEqual([
+      '/api/v1/products?page=1&limit=100',
+      '/api/v1/products?page=2&limit=100',
+    ]);
+    const { headers } = mockRequest.mock.calls[0][0];
+    expect(headers['x-internal-service']).toBe('search');
+    expect(headers['x-inter-service-signature']).toMatch(/^[a-f0-9]{64}$/);
+    expect(mockIndex.insertMissing).toHaveBeenCalledWith([
+      expect.objectContaining({ id: PRODUCT_ID, price: 19.99, categoryName: 'Lighting', imageUrl: 'https://img/1.png' }),
+    ]);
+  });
+
+  it('reports an unreachable product service instead of hiding it', async () => {
+    mockIndex.isEmpty.mockResolvedValue(true);
+    mockRequest.mockRejectedValue(new Error('ECONNREFUSED'));
+    await expect(backfillIfEmpty()).rejects.toThrow('ECONNREFUSED');
   });
 });

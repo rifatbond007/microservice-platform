@@ -1,6 +1,6 @@
 generator client {
   provider = "prisma-client-js"
-  output   = "../node_modules/.prisma/auth"
+  output   = "../node_modules/@prisma/auth"
 }
 
 datasource db {
@@ -22,6 +22,7 @@ model User {
   isActive             Boolean      @default(true) @map("is_active")
   isVerified           Boolean      @default(false) @map("is_verified")
   verificationToken    String?      @map("verification_token") @db.VarChar(255)
+  verificationTokenExpires DateTime? @map("verification_token_expires")
   resetPasswordToken   String?      @map("reset_password_token") @db.VarChar(255)
   resetPasswordExpires DateTime?    @map("reset_password_expires")
   failedLoginAttempts  Int          @default(0) @map("failed_login_attempts")

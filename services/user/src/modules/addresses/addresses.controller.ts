@@ -81,8 +81,7 @@ export class AddressesController {
     try {
       const userId = req.user!.userId;
       const { id } = req.params;
-      const { type } = req.body;
-      const address = await addressesService.setDefaultAddress(id, userId, type || 'shipping');
+      const address = await addressesService.setDefaultAddress(id, userId);
 
       res.status(200).json({
         success: true,

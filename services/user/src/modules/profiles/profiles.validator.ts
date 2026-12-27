@@ -1,16 +1,25 @@
 import { z } from 'zod';
 
+const dateOfBirth = z
+  .string()
+  .refine((value) => !Number.isNaN(Date.parse(value)), 'Invalid date');
+const website = z
+  .string()
+  .url()
+  .max(255)
+  .regex(/^https?:\/\//i, 'Website must use http or https');
+
 export const createProfileSchema = z.object({
   body: z.object({
-    dateOfBirth: z.string().optional(),
-    gender: z.string().optional(),
-    language: z.string().optional(),
-    timezone: z.string().optional(),
-    currency: z.string().optional(),
-    bio: z.string().optional(),
-    website: z.string().url().optional(),
-    company: z.string().optional(),
-    jobTitle: z.string().optional(),
+    dateOfBirth: dateOfBirth.optional(),
+    gender: z.string().max(20).optional(),
+    language: z.string().max(10).optional(),
+    timezone: z.string().max(50).optional(),
+    currency: z.string().max(3).optional(),
+    bio: z.string().max(2000).optional(),
+    website: website.optional(),
+    company: z.string().max(255).optional(),
+    jobTitle: z.string().max(100).optional(),
     newsletterSubscribed: z.boolean().optional(),
     notificationPreferences: z.record(z.unknown()).optional(),
   }),
@@ -18,15 +27,15 @@ export const createProfileSchema = z.object({
 
 export const updateProfileSchema = z.object({
   body: z.object({
-    dateOfBirth: z.string().nullable().optional(),
-    gender: z.string().nullable().optional(),
-    language: z.string().optional(),
-    timezone: z.string().optional(),
-    currency: z.string().optional(),
-    bio: z.string().nullable().optional(),
-    website: z.string().url().nullable().optional(),
-    company: z.string().nullable().optional(),
-    jobTitle: z.string().nullable().optional(),
+    dateOfBirth: dateOfBirth.nullable().optional(),
+    gender: z.string().max(20).nullable().optional(),
+    language: z.string().max(10).optional(),
+    timezone: z.string().max(50).optional(),
+    currency: z.string().max(3).optional(),
+    bio: z.string().max(2000).nullable().optional(),
+    website: website.nullable().optional(),
+    company: z.string().max(255).nullable().optional(),
+    jobTitle: z.string().max(100).nullable().optional(),
     newsletterSubscribed: z.boolean().optional(),
     notificationPreferences: z.record(z.unknown()).optional(),
   }),

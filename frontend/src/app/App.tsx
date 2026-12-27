@@ -1,5 +1,5 @@
 import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useAuthStore } from '@/store/auth-store';
 import { useCartStore } from '@/store/cart-store';
@@ -8,38 +8,40 @@ import { RootLayout } from './layouts/root-layout';
 import { Toaster } from '@/components/ui/toast';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { HomePage } from './pages/home-page';
-import { LoginPage } from './pages/auth/login-page';
-import { RegisterPage } from './pages/auth/register-page';
-import { ForgotPasswordPage } from './pages/forgot-password-page';
-import { ResetPasswordPage } from './pages/reset-password-page';
-import { VerifyEmailPage } from './pages/verify-email-page';
-import { ProductsPage } from './pages/product-listing-page';
-import { ProductDetailPage } from './pages/product-detail-page';
-import { ProductReviewsPage } from './pages/product-reviews-page';
-import { SearchPage } from './pages/search-page';
-import { CategoriesPage } from './pages/categories-page';
-import { CartPage } from './pages/user/cart-page';
-import { CheckoutPage } from './pages/checkout-page';
-import { ProfilePage } from './pages/user/profile-page';
-import { OrdersPage } from './pages/user/orders-page';
-import { OrderDetailPage } from './pages/user/order-detail-page';
-import { AddressesPage } from './pages/user/addresses-page';
-import { WishlistsPage } from './pages/user/wishlists-page';
-import { NotificationsPage } from './pages/notifications-page';
-import { NotificationPreferencesPage } from './pages/notification-preferences-page';
-import { SavedCartsPage } from './pages/saved-carts-page';
-import { BecomeSellerPage } from './pages/become-seller-page';
-import { StaticPage } from './pages/static/static-page';
-import { SellerDashboardPage } from './pages/seller/seller-dashboard-page';
-import { SellerProductsPage } from './pages/seller/seller-products-page';
-import { AdminDashboardPage } from './pages/admin/admin-dashboard-page';
-import { AdminUsersPage } from './pages/admin/admin-users-page';
-import { AdminProductsPage } from './pages/admin/admin-products-page';
-import { AdminOrdersPage } from './pages/admin/admin-orders-page';
-import { AdminSettingsPage } from './pages/admin/admin-settings-page';
-import { DashboardPage } from './pages/user/dashboard-page';
-import { MyReviewsPage } from './pages/user/my-reviews-page';
-import { NotFoundPage } from './pages/not-found-page';
+
+// Each page is its own chunk; only the home page ships in the entry bundle.
+const LoginPage = lazy(() => import('./pages/auth/login-page').then((m) => ({ default: m.LoginPage })));
+const RegisterPage = lazy(() => import('./pages/auth/register-page').then((m) => ({ default: m.RegisterPage })));
+const ForgotPasswordPage = lazy(() => import('./pages/forgot-password-page').then((m) => ({ default: m.ForgotPasswordPage })));
+const ResetPasswordPage = lazy(() => import('./pages/reset-password-page').then((m) => ({ default: m.ResetPasswordPage })));
+const VerifyEmailPage = lazy(() => import('./pages/verify-email-page').then((m) => ({ default: m.VerifyEmailPage })));
+const ProductsPage = lazy(() => import('./pages/product-listing-page').then((m) => ({ default: m.ProductsPage })));
+const ProductDetailPage = lazy(() => import('./pages/product-detail-page').then((m) => ({ default: m.ProductDetailPage })));
+const ProductReviewsPage = lazy(() => import('./pages/product-reviews-page').then((m) => ({ default: m.ProductReviewsPage })));
+const SearchPage = lazy(() => import('./pages/search-page').then((m) => ({ default: m.SearchPage })));
+const CategoriesPage = lazy(() => import('./pages/categories-page').then((m) => ({ default: m.CategoriesPage })));
+const CartPage = lazy(() => import('./pages/user/cart-page').then((m) => ({ default: m.CartPage })));
+const CheckoutPage = lazy(() => import('./pages/checkout-page').then((m) => ({ default: m.CheckoutPage })));
+const ProfilePage = lazy(() => import('./pages/user/profile-page').then((m) => ({ default: m.ProfilePage })));
+const OrdersPage = lazy(() => import('./pages/user/orders-page').then((m) => ({ default: m.OrdersPage })));
+const OrderDetailPage = lazy(() => import('./pages/user/order-detail-page').then((m) => ({ default: m.OrderDetailPage })));
+const AddressesPage = lazy(() => import('./pages/user/addresses-page').then((m) => ({ default: m.AddressesPage })));
+const WishlistsPage = lazy(() => import('./pages/user/wishlists-page').then((m) => ({ default: m.WishlistsPage })));
+const NotificationsPage = lazy(() => import('./pages/notifications-page').then((m) => ({ default: m.NotificationsPage })));
+const NotificationPreferencesPage = lazy(() => import('./pages/notification-preferences-page').then((m) => ({ default: m.NotificationPreferencesPage })));
+const SavedCartsPage = lazy(() => import('./pages/saved-carts-page').then((m) => ({ default: m.SavedCartsPage })));
+const BecomeSellerPage = lazy(() => import('./pages/become-seller-page').then((m) => ({ default: m.BecomeSellerPage })));
+const StaticPage = lazy(() => import('./pages/static/static-page').then((m) => ({ default: m.StaticPage })));
+const SellerDashboardPage = lazy(() => import('./pages/seller/seller-dashboard-page').then((m) => ({ default: m.SellerDashboardPage })));
+const SellerProductsPage = lazy(() => import('./pages/seller/seller-products-page').then((m) => ({ default: m.SellerProductsPage })));
+const AdminDashboardPage = lazy(() => import('./pages/admin/admin-dashboard-page').then((m) => ({ default: m.AdminDashboardPage })));
+const AdminUsersPage = lazy(() => import('./pages/admin/admin-users-page').then((m) => ({ default: m.AdminUsersPage })));
+const AdminProductsPage = lazy(() => import('./pages/admin/admin-products-page').then((m) => ({ default: m.AdminProductsPage })));
+const AdminOrdersPage = lazy(() => import('./pages/admin/admin-orders-page').then((m) => ({ default: m.AdminOrdersPage })));
+const AdminSettingsPage = lazy(() => import('./pages/admin/admin-settings-page').then((m) => ({ default: m.AdminSettingsPage })));
+const DashboardPage = lazy(() => import('./pages/user/dashboard-page').then((m) => ({ default: m.DashboardPage })));
+const MyReviewsPage = lazy(() => import('./pages/user/my-reviews-page').then((m) => ({ default: m.MyReviewsPage })));
+const NotFoundPage = lazy(() => import('./pages/not-found-page').then((m) => ({ default: m.NotFoundPage })));
 
 const pageVariants = {
   initial: { opacity: 0, y: 12 },
@@ -74,18 +76,20 @@ function SellerRoute({ children }: { children: React.ReactNode }) {
 }
 
 export default function App() {
-  const { checkAuth } = useAuthStore();
-  const { fetchCart } = useCartStore();
+  const checkAuth = useAuthStore((s) => s.checkAuth);
+  const userId = useAuthStore((s) => (s.isAuthenticated ? s.user?.id : undefined));
   const location = useLocation();
   const navigate = useNavigate();
 
   useEffect(() => {
-    // Run once on mount. zustand action references are stable across renders
-    // (the store factory creates them once), so an empty dep array is correct.
-    // Previously `, [checkAuth, fetchCart]` was harmless but noisy.
-    checkAuth().then(() => fetchCart());
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    checkAuth();
+  }, [checkAuth]);
+
+  // The cart belongs to the signed-in user: load it on login, drop it on logout.
+  useEffect(() => {
+    if (userId) useCartStore.getState().fetchCart();
+    else useCartStore.getState().reset();
+  }, [userId]);
 
   // Listen for soft "go to login" requests from the api interceptor (e.g.,
   // when a refresh token is genuinely invalid). We use react-router
@@ -103,6 +107,7 @@ export default function App() {
         <RootLayout>
           <AnimatePresence mode="wait">
             <PageWrap key={location.pathname}>
+              <Suspense fallback={<div className="min-h-[60vh]" aria-busy="true" />}>
               <Routes location={location}>
               <Route path="/" element={<HomePage />} />
               <Route path="/dashboard" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
@@ -145,6 +150,7 @@ export default function App() {
               <Route path="/terms" element={<StaticPage slug="terms" />} />
               <Route path="*" element={<NotFoundPage />} />
             </Routes>
+            </Suspense>
           </PageWrap>
         </AnimatePresence>
       </RootLayout>

@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import axios from 'axios';
 import { authApi } from '@/lib/api';
 
 interface User {
@@ -20,6 +21,7 @@ interface AuthState {
   isAuthenticated: boolean;
   isLoading: boolean;
   login: (email: string, password: string) => Promise<void>;
+  /** Resolves to false when the email must be verified before signing in. */
   register: (data: {
     email: string;
     password: string;
@@ -27,7 +29,7 @@ interface AuthState {
     firstName: string;
     lastName: string;
     phone?: string;
-  }) => Promise<void>;
+  }) => Promise<boolean>;
   logout: () => Promise<void>;
   checkAuth: () => Promise<void>;
   setUser: (user: User | null) => void;
@@ -65,6 +67,10 @@ export const useAuthStore = create<AuthState>()(
         set({ isLoading: true });
         try {
           const { data: response } = await authApi.register(data);
+          if (!response.tokens) {
+            set({ isLoading: false });
+            return false;
+          }
           localStorage.setItem('token', response.tokens.accessToken);
           localStorage.setItem('refreshToken', response.tokens.refreshToken);
           set({
@@ -74,6 +80,7 @@ export const useAuthStore = create<AuthState>()(
             isAuthenticated: true,
             isLoading: false,
           });
+          return true;
         } catch (error) {
           set({ isLoading: false });
           throw error;
@@ -82,7 +89,7 @@ export const useAuthStore = create<AuthState>()(
 
       logout: async () => {
         try {
-          await authApi.logout();
+          await authApi.logout(localStorage.getItem('refreshToken') ?? undefined);
         } catch {
           // Ignore logout errors
         } finally {
@@ -106,7 +113,9 @@ export const useAuthStore = create<AuthState>()(
         try {
           const { data } = await authApi.me();
           set({ user: data, isAuthenticated: true });
-        } catch {
+        } catch (error) {
+          // Keep the session through outages; only a rejected token ends it.
+          if (!axios.isAxiosError(error) || error.response?.status !== 401) return;
           localStorage.removeItem('token');
           localStorage.removeItem('refreshToken');
           set({ user: null, token: null, refreshToken: null, isAuthenticated: false });

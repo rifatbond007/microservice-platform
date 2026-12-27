@@ -1,11 +1,10 @@
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { productApi, searchApi } from '@/lib/api';
+import { searchApi, getErrorMessage } from '@/lib/api';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Search, SearchX, Package } from 'lucide-react';
 
@@ -20,36 +19,34 @@ const item = {
 };
 
 export function SearchPage() {
-  const [query, setQuery] = useState('');
+  const [params, setParams] = useSearchParams();
+  const term = params.get('q')?.trim() ?? '';
+  const [query, setQuery] = useState(term);
   const [results, setResults] = useState<any[]>([]);
-  const [searched, setSearched] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const searched = term !== '';
 
-  const handleSearch = async () => {
-    if (!query.trim()) return;
-    setSearched(true);
+  // The URL is the source of truth, so header searches, links and Back all work.
+  useEffect(() => {
+    setQuery(term);
+    if (!term) return;
+    let stale = false;
     setLoading(true);
-    try {
-      const { data } = await searchApi.search(query);
-      let products = data.products || [];
-      // Fallback to the product catalog when the search index is empty
-      // (fresh DBs without a reindex). The product service already
-      // supports a `search` query param.
-      if (products.length === 0) {
-        try {
-          const r = await productApi.getProducts({ search: query, limit: 50 });
-          products = r.data.products || [];
-        } catch {
-          // search-only result is fine
-        }
-      }
-      setResults(products);
-    } catch {
-      setResults([]);
-    } finally {
-      setLoading(false);
-    }
-  };
+    setError('');
+    searchApi
+      .search(term, { limit: 48 })
+      .then((r) => { if (!stale) setResults(r.data.products); })
+      .catch((e) => {
+        if (stale) return;
+        setResults([]);
+        setError(getErrorMessage(e, 'Search is unavailable right now'));
+      })
+      .finally(() => { if (!stale) setLoading(false); });
+    return () => { stale = true; };
+  }, [term]);
+
+  const handleSearch = () => { if (query.trim()) setParams({ q: query.trim() }); };
 
   return (
     <div className="container mx-auto px-4 py-8 max-w-7xl">
@@ -116,15 +113,15 @@ export function SearchPage() {
               <div className="h-20 w-20 rounded-full bg-muted flex items-center justify-center mb-6">
                 <SearchX className="h-10 w-10 text-muted-foreground" />
               </div>
-              <h3 className="text-xl font-semibold mb-2">No results found</h3>
+              <h3 className="text-xl font-semibold mb-2">{error || 'No results found'}</h3>
               <p className="text-muted-foreground max-w-md">
-                We couldn't find anything for "<span className="font-medium text-foreground">{query}</span>". Try adjusting your search terms.
+                We couldn't find anything for "<span className="font-medium text-foreground">{term}</span>". Try adjusting your search terms.
               </p>
             </motion.div>
           ) : (
             <>
               <p className="text-sm text-muted-foreground mb-4">
-                Found {results.length} result{results.length !== 1 && 's'} for "<span className="font-medium text-foreground">{query}</span>"
+                Found {results.length} result{results.length !== 1 && 's'} for "<span className="font-medium text-foreground">{term}</span>"
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
                 {results.map((p: any) => (
@@ -149,13 +146,8 @@ export function SearchPage() {
                         </Link>
                         <div className="flex items-center justify-between mt-2">
                           <p className="text-lg font-bold">
-                            ${p.basePrice ? Number(p.basePrice).toFixed(2) : Number(p.price).toFixed(2)}
+                            ${Number(p.basePrice).toFixed(2)}
                           </p>
-                          {p.compareAtPrice && Number(p.compareAtPrice) > 0 && (
-                            <Badge variant="warning" className="text-[10px] leading-none py-0.5">
-                              Sale
-                            </Badge>
-                          )}
                         </div>
                       </CardContent>
                     </Card>

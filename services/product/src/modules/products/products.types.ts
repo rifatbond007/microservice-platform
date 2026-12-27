@@ -1,3 +1,18 @@
+interface NamedRef {
+  id: string;
+  name: string;
+  slug: string;
+}
+
+export interface ProductVariantSummary {
+  id: string;
+  sku: string;
+  name: string;
+  price: number;
+  options: unknown;
+  isActive: boolean;
+}
+
 export interface ProductResponse {
   id: string;
   sku: string;
@@ -6,76 +21,44 @@ export interface ProductResponse {
   description: string | null;
   categoryId: string;
   brandId: string | null;
-  basePrice: string;
-  compareAtPrice: string | null;
-  costPerItem: string | null;
-  weight: string | null;
+  sellerId: string | null;
+  basePrice: number;
+  compareAtPrice: number | null;
+  weight: number | null;
   requiresShipping: boolean;
   isTaxable: boolean;
-  taxRate: string | null;
+  taxRate: number | null;
   tags: unknown[];
-  images: unknown[];
+  images: string[];
   videoUrl: string | null;
   metaTitle: string | null;
   metaDescription: string | null;
   totalSold: number;
-  totalRevenue: string;
-  averageRating: string;
+  averageRating: number;
   reviewCount: number;
   isActive: boolean;
   isFeatured: boolean;
+  /** Units available to buy, or null when stock is not tracked. */
+  stock: number | null;
   createdAt: Date;
   updatedAt: Date;
-  category: {
-    id: string;
-    name: string;
-    slug: string;
-  } | null;
-  brand: {
-    id: string;
-    name: string;
-    slug: string;
-  } | null;
+  category: NamedRef | null;
+  brand: NamedRef | null;
+  variants: ProductVariantSummary[];
+  /** Only present for the owning seller and admins. */
+  costPerItem?: number | null;
+  /** Only present for the owning seller and admins. */
+  totalRevenue?: number;
 }
 
-export interface ProductListResponse {
-  id: string;
-  sku: string;
-  name: string;
-  slug: string;
-  basePrice: string;
-  compareAtPrice: string | null;
-  isActive: boolean;
-  isFeatured: boolean;
-  tags: unknown[];
-  images: unknown[];
-  totalSold: number;
-  averageRating: string;
-  reviewCount: number;
-  category: {
-    id: string;
-    name: string;
-    slug: string;
-  } | null;
-  brand: {
-    id: string;
-    name: string;
-    slug: string;
-  } | null;
-  variants: {
-    id: string;
-    name: string;
-    price: string;
-    sku: string;
-  }[];
+export interface Pagination {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
 }
 
-export interface PaginatedResponse<T> {
-  data: T[];
-  pagination: {
-    page: number;
-    limit: number;
-    total: number;
-    totalPages: number;
-  };
+export interface ProductPage {
+  products: ProductResponse[];
+  pagination: Pagination;
 }

@@ -2,8 +2,8 @@ import { Request, Response, NextFunction } from 'express';
 import httpProxy from 'http-proxy';
 import { SERVICE_DOCS } from '../../config/swagger';
 import { config } from '../../config';
-import { logger } from '../../utils/logger';
-import { InternalServerError } from '../../utils/errors';
+import { logger } from '../../lib/logger';
+import { InternalServerError } from '@ecommerce/common';
 
 const docsProxy = httpProxy.createProxyServer({
   changeOrigin: true,
@@ -79,6 +79,12 @@ export const docsProxyHandler = (req: Request, res: Response, next: NextFunction
     });
     return;
   }
+  // Swagger UI loads its assets relative to the page, so it needs the slash.
+  if (req.originalUrl.split('?')[0] === entry.url) {
+    res.redirect(`${entry.url}/`);
+    return;
+  }
+  req.url = `/api/docs${req.url}`;
   // Build the upstream target from the configured service URL.
   const upstream = config.services[entry.serviceName as keyof typeof config.services];
   if (!upstream) {

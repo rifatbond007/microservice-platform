@@ -5,7 +5,8 @@ import dotenv from 'dotenv';
 // injected before this config runs. Same fix as services/gateway/src/config/index.ts
 // and services/auth/src/config/index.ts — called out in PUKU.md "ts-node-dev
 // env-collision gotcha".
-dotenv.config({ override: true });
+// A stray .env must never override real settings in production.
+dotenv.config({ override: process.env.NODE_ENV !== 'production' });
 
 
 // Fail-fast: refuse to boot in production without a real JWT_SECRET.
@@ -38,7 +39,7 @@ if (
 // INTER_SERVICE_SECRET — shared HMAC key used to verify that requests
 // reaching this service originated from the gateway (not an attacker
 // forging identity headers on the internal network). See
-// services/cart/src/utils/verify.ts for the verifier.
+// packages/inter-service/src/signature.ts for the verifier.
 const INTER_SERVICE_SECRET_PLACEHOLDER = '__SETME_INTER_SERVICE_SECRET_IN_PROD__';
 const interServiceSecret =
   process.env.INTER_SERVICE_SECRET || INTER_SERVICE_SECRET_PLACEHOLDER;
@@ -108,6 +109,10 @@ export const config = {
       process.env.INTER_SERVICE_CLOCK_SKEW_SECONDS || '60',
       10
     ),
+  },
+
+  authService: {
+    url: process.env.AUTH_SERVICE_URL || 'http://localhost:3001',
   },
 
   productService: {

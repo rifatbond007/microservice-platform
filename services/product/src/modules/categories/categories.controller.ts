@@ -1,11 +1,12 @@
 import { Response, NextFunction } from 'express';
 import { categoriesService } from './categories.service';
+import { isAdmin } from '../../utils/access';
 import type { AuthenticatedRequest } from '../../middleware';
 
 export class CategoriesController {
   async getCategories(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
-      const includeInactive = req.query.includeInactive === 'true';
+      const includeInactive = isAdmin(req.user) && req.query.includeInactive === 'true';
       const categories = await categoriesService.getAllCategories(includeInactive);
       res.status(200).json({
         success: true,

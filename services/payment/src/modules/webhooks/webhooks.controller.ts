@@ -1,31 +1,16 @@
 import { Request, Response, NextFunction } from 'express';
-import { paymentsService } from '../payments/payments.service';
-import { logger } from '../../utils/logger';
+import { ValidationError } from '@ecommerce/common';
+import { webhooksService } from './webhooks.service';
+import { stripeWebhookSchema } from './webhooks.validator';
 
 export class WebhooksController {
-  async handleStripeWebhook(req: Request, res: Response, _next: NextFunction) {
+  /** Any non-2xx answer makes Stripe retry, so real failures go to the error handler. */
+  async handleStripeWebhook(req: Request, res: Response, next: NextFunction) {
     try {
-      const payload = req.body;
-
-      logger.info('Received Stripe webhook', { type: payload.type });
-
-      await paymentsService.handlePaymentWebhook(payload);
-
-      res.status(200).json({ received: true });
-    } catch (error) {
-      logger.error('Stripe webhook processing failed', { error });
-      res.status(400).json({ success: false, message: 'Webhook processing failed' });
-    }
-  }
-
-  async handleGenericWebhook(req: Request, res: Response, next: NextFunction) {
-    try {
-      const payload = req.body;
-      logger.info('Received generic webhook', { type: payload.type });
-
-      await paymentsService.handlePaymentWebhook(payload);
-
-      res.status(200).json({ received: true });
+      const event = stripeWebhookSchema.safeParse(req.body);
+      if (!event.success) throw new ValidationError('Invalid Stripe event');
+      await webhooksService.processStripeEvent(event.data);
+      res.status(200).json({ success: true, data: { received: true } });
     } catch (error) {
       next(error);
     }

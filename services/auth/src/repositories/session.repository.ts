@@ -74,10 +74,19 @@ export class SessionRepository {
     });
   }
 
-  async deleteByTokenHash(tokenHash: string): Promise<void> {
-    await prisma.session.delete({
-      where: { tokenHash },
+  /** Deletes the caller's own session; unknown or foreign tokens are a no-op. */
+  async deleteByTokenHash(tokenHash: string, userId: string): Promise<void> {
+    await prisma.session.deleteMany({
+      where: { tokenHash, userId },
     });
+  }
+
+  /** Atomically uses up a live session. False if it is gone, expired or not theirs. */
+  async consume(tokenHash: string, userId: string): Promise<boolean> {
+    const { count } = await prisma.session.deleteMany({
+      where: { tokenHash, userId, expiresAt: { gt: new Date() } },
+    });
+    return count === 1;
   }
 
   async deleteByUserId(userId: string): Promise<void> {

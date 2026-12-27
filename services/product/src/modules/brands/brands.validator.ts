@@ -5,8 +5,8 @@ export const createBrandSchema = z.object({
     name: z.string().min(1).max(100),
     slug: z.string().min(1).max(100),
     description: z.string().optional(),
-    logoUrl: z.string().url().optional(),
-    website: z.string().url().optional(),
+    logoUrl: z.string().url().max(500).optional(),
+    website: z.string().url().max(255).optional(),
     isActive: z.boolean().optional(),
   }),
 });
@@ -16,8 +16,8 @@ export const updateBrandSchema = z.object({
     name: z.string().min(1).max(100).optional(),
     slug: z.string().min(1).max(100).optional(),
     description: z.string().nullable().optional(),
-    logoUrl: z.string().url().nullable().optional(),
-    website: z.string().url().nullable().optional(),
+    logoUrl: z.string().url().max(500).nullable().optional(),
+    website: z.string().url().max(255).nullable().optional(),
     isActive: z.boolean().optional(),
   }),
 });

@@ -1,12 +1,22 @@
 import { createApp } from './app';
 import { config } from './config';
-import { logger } from './utils/logger';
+import { logger } from './lib/logger';
+import { eventBus } from './lib/events';
+import { ordersService } from './modules/orders/orders.service';
 import { prisma } from './repositories';
 
 const startServer = async () => {
   try {
     await prisma.$connect();
     logger.info('Database connected successfully');
+
+    await eventBus.subscribe(
+      'order.payment-events',
+      ['payment.completed', 'payment.failed', 'payment.refunded'],
+      (routingKey, data) => ordersService.handlePaymentEvent(routingKey, data)
+    );
+    // Not awaited: an unreachable broker must not delay HTTP.
+    void eventBus.connect();
 
     const app = createApp();
 
@@ -20,6 +30,7 @@ const startServer = async () => {
 
       server.close(async () => {
         logger.info('HTTP server closed');
+        await eventBus.close();
         await prisma.$disconnect();
         logger.info('Database connection closed');
         process.exit(0);

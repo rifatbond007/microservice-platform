@@ -1,0 +1,40 @@
+/** A product row as the repository returns it. */
+export const productRow = (overrides: Record<string, unknown> = {}) => ({
+  id: '11111111-1111-4111-8111-111111111111',
+  sku: 'SKU-1',
+  name: 'Desk Lamp',
+  slug: 'desk-lamp',
+  description: 'Bright',
+  categoryId: '22222222-2222-4222-8222-222222222222',
+  brandId: null,
+  sellerId: 'seller-1',
+  basePrice: '19.99',
+  compareAtPrice: null,
+  costPerItem: '7.50',
+  weight: null,
+  requiresShipping: true,
+  isTaxable: true,
+  taxRate: '0.2000',
+  tags: ['light'],
+  images: ['https://img/1.png', 'https://img/2.png'],
+  videoUrl: null,
+  metaTitle: null,
+  metaDescription: null,
+  totalSold: 3,
+  totalRevenue: '59.97',
+  averageRating: '4.50',
+  reviewCount: 2,
+  isActive: true,
+  isFeatured: false,
+  createdAt: new Date(0),
+  updatedAt: new Date(0),
+  category: { id: 'c1', name: 'Lighting', slug: 'lighting' },
+  brand: null,
+  variants: [],
+  inventories: [],
+  ...overrides,
+});
+
+export const seller = { userId: 'seller-1', role: 'user' };
+export const otherSeller = { userId: 'seller-2', role: 'user' };
+export const admin = { userId: 'admin-1', role: 'admin' };

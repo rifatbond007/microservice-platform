@@ -12,7 +12,7 @@ module.exports = {
   coverageDirectory: 'coverage',
   verbose: true,
   moduleNameMapper: {
-    '^@prisma/notification$': '<rootDir>/node_modules/.prisma/notification',
+    '^@prisma/notification$': '<rootDir>/node_modules/@prisma/notification',
   },
   transform: {
     '^.+\\.ts$': ['ts-jest', {}],

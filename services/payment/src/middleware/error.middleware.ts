@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
-import { AppError } from '../utils/errors';
-import { logger } from '../utils/logger';
+import { AppError } from '@ecommerce/common';
+import { logger } from '../lib/logger';
 
 export const errorHandler = (
   err: Error,
@@ -21,6 +21,7 @@ export const errorHandler = (
       error: {
         code: err.errorCode,
         message: err.message,
+        ...(err.details !== undefined && { details: err.details }),
       },
     });
   }

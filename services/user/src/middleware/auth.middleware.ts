@@ -1,142 +1,115 @@
 import { Request, Response, NextFunction } from 'express';
-import axios from 'axios';
+import { IdentityCache } from '@ecommerce/inter-service';
+import { ForbiddenError, UnauthorizedError } from '@ecommerce/common';
 import { config } from '../config';
-import { UnauthorizedError } from '../utils/errors';
-import { buildSignedHeaders } from '../utils/sign';
-
-const ME_PATH = '/api/v1/auth/me';
+import { callService } from '../lib/service-client';
 
 export interface AuthUser {
   userId: string;
   email: string;
   role: string;
   sellerStatus: 'NONE' | 'PENDING' | 'APPROVED' | 'REJECTED';
+  firstName?: string;
+  lastName?: string;
 }
 
 export interface AuthenticatedRequest extends Request {
   user?: AuthUser;
 }
 
+interface MeResponse {
+  id: string;
+  email: string;
+  role?: string;
+  sellerStatus?: AuthUser['sellerStatus'];
+  firstName?: string;
+  lastName?: string;
+}
+
+export const identityCache = new IdentityCache<AuthUser>();
+
+const loadUser = async (authorization: string): Promise<AuthUser> => {
+  const me = await callService<MeResponse>({
+    baseURL: config.authService.url,
+    method: 'GET',
+    path: '/api/v1/auth/me',
+    authorization,
+  });
+  return {
+    userId: me.id,
+    email: me.email,
+    role: me.role || 'user',
+    sellerStatus: me.sellerStatus || 'NONE',
+    firstName: me.firstName,
+    lastName: me.lastName,
+  };
+};
+
+const resolveUser = async (req: Request): Promise<AuthUser | undefined> => {
+  const { authorization } = req.headers;
+  if (authorization?.startsWith('Bearer ')) {
+    return identityCache.get(authorization, () => loadUser(authorization));
+  }
+  // Only a signed caller gets this far, and the gateway strips these headers
+  // from client requests.
+  const userId = req.headers['x-user-id'];
+  if (typeof userId !== 'string' || !userId) return undefined;
+  return {
+    userId,
+    email: (req.headers['x-user-email'] as string) || '',
+    role: (req.headers['x-user-role'] as string) || 'user',
+    sellerStatus: 'NONE',
+  };
+};
+
+/** How to present the current caller to another service. */
+export const callerOf = (req: AuthenticatedRequest) =>
+  req.headers.authorization
+    ? { authorization: req.headers.authorization }
+    : { user: { id: req.user!.userId, role: req.user!.role, email: req.user!.email } };
+
+export type Caller = ReturnType<typeof callerOf>;
+
 export const authenticate = async (
   req: AuthenticatedRequest,
-  res: Response,
+  _res: Response,
   next: NextFunction
 ) => {
   try {
-    const authHeader = req.headers.authorization;
-    const userIdHeader = req.headers['x-user-id'] as string;
-    const userEmailHeader = req.headers['x-user-email'] as string;
-    const userRoleHeader = req.headers['x-user-role'] as string;
-
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      const token = authHeader.substring(7);
-
-      const response = await axios.get(`${config.authService.url}${ME_PATH}`, {
-        headers: {
-          ...buildSignedHeaders({ method: 'GET', path: ME_PATH, body: '' }),
-          Authorization: `Bearer ${token}`,
-        },
-      });
-
-      req.user = {
-        userId: response.data.data.id,
-        email: response.data.data.email,
-        role: response.data.data.role || response.data.data.roles?.[0] || 'user',
-        sellerStatus: response.data.data.sellerStatus || 'NONE',
-      };
-    } else if (userIdHeader) {
-      req.user = {
-        userId: userIdHeader,
-        email: userEmailHeader || '',
-        role: userRoleHeader || 'user',
-        sellerStatus: 'NONE',
-      };
-    } else {
-      throw new UnauthorizedError('No token provided');
-    }
+    req.user = await resolveUser(req);
+    if (!req.user) throw new UnauthorizedError('No token provided');
     next();
   } catch (error) {
-    if (axios.isAxiosError(error) && error.response?.status === 401) {
-      next(new UnauthorizedError('Invalid or expired token'));
-    } else {
-      next(error);
-    }
+    next(error);
   }
 };
 
 export const optionalAuth = async (
   req: AuthenticatedRequest,
-  res: Response,
+  _res: Response,
   next: NextFunction
 ) => {
   try {
-    const authHeader = req.headers.authorization;
-    const userIdHeader = req.headers['x-user-id'] as string;
-    const userEmailHeader = req.headers['x-user-email'] as string;
-    const userRoleHeader = req.headers['x-user-role'] as string;
-
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      const token = authHeader.substring(7);
-
-      const response = await axios.get(`${config.authService.url}${ME_PATH}`, {
-        headers: {
-          ...buildSignedHeaders({ method: 'GET', path: ME_PATH, body: '' }),
-          Authorization: `Bearer ${token}`,
-        },
-      });
-
-    req.user = {
-      userId: response.data.data.id,
-      email: response.data.data.email,
-      role: response.data.data.role || response.data.data.roles?.[0] || 'user',
-      sellerStatus: response.data.data.sellerStatus || 'NONE',
-    };
-    } else if (userIdHeader) {
-      req.user = {
-        userId: userIdHeader,
-        email: userEmailHeader || '',
-        role: userRoleHeader || 'user',
-        sellerStatus: 'NONE',
-      };
-    }
+    req.user = await resolveUser(req);
   } catch {
-    // Ignore errors for optional auth
+    // Anonymous access is fine here, so a bad token is treated as no token.
   }
   next();
 };
 
-export const requireAdmin = (
-  req: AuthenticatedRequest,
-  res: Response,
-  next: NextFunction
-) => {
-  if (!req.user || req.user.role !== 'admin') {
-    return next(new UnauthorizedError('Admin access required'));
-  }
-  next();
-};
+const requireThat =
+  (allowed: (user: AuthUser) => boolean, message: string) =>
+  (req: AuthenticatedRequest, _res: Response, next: NextFunction) => {
+    if (!req.user) return next(new UnauthorizedError('Authentication required'));
+    return next(allowed(req.user) ? undefined : new ForbiddenError(message));
+  };
 
-export const requireSeller = (
-  req: AuthenticatedRequest,
-  _res: Response,
-  next: NextFunction
-) => {
-  if (!req.user || req.user.sellerStatus !== 'APPROVED') {
-    return next(new UnauthorizedError('Seller access required'));
-  }
-  next();
-};
+const isAdmin = (user: AuthUser) => user.role === 'admin';
+const isSeller = (user: AuthUser) => user.sellerStatus === 'APPROVED';
 
-export const requireAdminOrSeller = (
-  req: AuthenticatedRequest,
-  _res: Response,
-  next: NextFunction
-) => {
-  if (!req.user) {
-    return next(new UnauthorizedError('Authentication required'));
-  }
-  if (req.user.role !== 'admin' && req.user.sellerStatus !== 'APPROVED') {
-    return next(new UnauthorizedError('Admin or Seller access required'));
-  }
-  next();
-};
+export const requireAdmin = requireThat(isAdmin, 'Admin access required');
+export const requireSeller = requireThat(isSeller, 'Seller access required');
+export const requireAdminOrSeller = requireThat(
+  (user) => isAdmin(user) || isSeller(user),
+  'Admin or Seller access required'
+);

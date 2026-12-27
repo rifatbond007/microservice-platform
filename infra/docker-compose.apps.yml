@@ -1,0 +1,158 @@
+# Application containers. Use together with docker-compose.yml:
+#   docker compose -f docker-compose.yml -f docker-compose.apps.yml up -d --wait
+# Copy .env.example to .env first; the secrets have no defaults on purpose.
+
+x-env: &env
+  NODE_ENV: ${NODE_ENV:-production}
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  JWT_SECRET: ${JWT_SECRET:?set it in infra/.env}
+  JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?set it in infra/.env}
+  INTER_SERVICE_SECRET: ${INTER_SERVICE_SECRET:?set it in infra/.env}
+  REDIS_URL: redis://redis:6379
+  REDIS_HOST: redis
+  RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+  FRONTEND_URL: ${PUBLIC_URL:-http://localhost:8080}
+  APP_URL: ${PUBLIC_URL:-http://localhost:8080}
+  CORS_ORIGIN: ${PUBLIC_URL:-http://localhost:8080}
+  AUTH_SERVICE_URL: http://auth:3001
+  USER_SERVICE_URL: http://user:3002
+  PRODUCT_SERVICE_URL: http://product:3003
+  CART_SERVICE_URL: http://cart:3004
+  ORDER_SERVICE_URL: http://order:3005
+  PAYMENT_SERVICE_URL: http://payment:3006
+  NOTIFICATION_SERVICE_URL: http://notification:3007
+  SEARCH_SERVICE_URL: http://search:3008
+  ADMIN_SERVICE_URL: http://admin:3009
+
+x-service: &service
+  restart: unless-stopped
+  networks: [ecommerce-network]
+  depends_on:
+    migrate: { condition: service_completed_successfully }
+    redis: { condition: service_healthy }
+    rabbitmq: { condition: service_healthy }
+
+services:
+  # Only the frontend is reachable from outside in this setup.
+  postgres:
+    restart: unless-stopped
+    ports: !reset []
+  redis:
+    restart: unless-stopped
+    ports: !reset []
+  rabbitmq:
+    restart: unless-stopped
+    ports: !reset []
+
+  migrate:
+    image: ${IMAGE_PREFIX:-ghcr.io/rifatbond007/microservice-platform}/migrate:${IMAGE_TAG:-latest}
+    environment:
+      DATABASE_BASE_URL: postgresql://postgres:postgres@postgres:5432/ecommerce
+    depends_on:
+      postgres: { condition: service_healthy }
+    networks: [ecommerce-network]
+
+  gateway:
+    <<: *service
+    image: ${IMAGE_PREFIX:-ghcr.io/rifatbond007/microservice-platform}/gateway:${IMAGE_TAG:-latest}
+    environment:
+      <<: *env
+      PORT: 3000
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/ecommerce?schema=gateway&connection_limit=5
+      # nginx in the frontend container is the one proxy in front.
+      TRUST_PROXY: 1
+
+  auth:
+    <<: *service
+    image: ${IMAGE_PREFIX:-ghcr.io/rifatbond007/microservice-platform}/auth:${IMAGE_TAG:-latest}
+    environment:
+      <<: *env
+      PORT: 3001
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/ecommerce?schema=auth&connection_limit=5
+      EMAIL_HOST: ${EMAIL_HOST:-}
+      EMAIL_USER: ${EMAIL_USER:-}
+      EMAIL_PASS: ${EMAIL_PASS:-}
+      EMAIL_PORT: ${EMAIL_PORT:-587}
+      EMAIL_SECURE: ${EMAIL_SECURE:-false}
+      EMAIL_FROM: ${EMAIL_FROM:-noreply@example.com}
+
+  user:
+    <<: *service
+    image: ${IMAGE_PREFIX:-ghcr.io/rifatbond007/microservice-platform}/user:${IMAGE_TAG:-latest}
+    environment:
+      <<: *env
+      PORT: 3002
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/ecommerce?schema=user_service&connection_limit=5
+
+  product:
+    <<: *service
+    image: ${IMAGE_PREFIX:-ghcr.io/rifatbond007/microservice-platform}/product:${IMAGE_TAG:-latest}
+    environment:
+      <<: *env
+      PORT: 3003
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/ecommerce?schema=product_service&connection_limit=5
+
+  cart:
+    <<: *service
+    image: ${IMAGE_PREFIX:-ghcr.io/rifatbond007/microservice-platform}/cart:${IMAGE_TAG:-latest}
+    environment:
+      <<: *env
+      PORT: 3004
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/ecommerce?schema=cart_service&connection_limit=5
+
+  order:
+    <<: *service
+    image: ${IMAGE_PREFIX:-ghcr.io/rifatbond007/microservice-platform}/order:${IMAGE_TAG:-latest}
+    environment:
+      <<: *env
+      PORT: 3005
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/ecommerce?schema=order_schema&connection_limit=5
+
+  payment:
+    <<: *service
+    image: ${IMAGE_PREFIX:-ghcr.io/rifatbond007/microservice-platform}/payment:${IMAGE_TAG:-latest}
+    environment:
+      <<: *env
+      PORT: 3006
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/ecommerce?schema=payment_service&connection_limit=5
+      # There is no real payment provider yet: true lets orders be 'paid' without money.
+      ALLOW_MOCK_PAYMENTS: ${ALLOW_MOCK_PAYMENTS:-false}
+
+  notification:
+    <<: *service
+    image: ${IMAGE_PREFIX:-ghcr.io/rifatbond007/microservice-platform}/notification:${IMAGE_TAG:-latest}
+    environment:
+      <<: *env
+      PORT: 3007
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/ecommerce?schema=notification_service&connection_limit=5
+      EMAIL_HOST: ${EMAIL_HOST:-}
+      EMAIL_USER: ${EMAIL_USER:-}
+      EMAIL_PASS: ${EMAIL_PASS:-}
+      EMAIL_PORT: ${EMAIL_PORT:-587}
+      EMAIL_SECURE: ${EMAIL_SECURE:-false}
+      EMAIL_FROM: ${EMAIL_FROM:-noreply@example.com}
+
+  search:
+    <<: *service
+    image: ${IMAGE_PREFIX:-ghcr.io/rifatbond007/microservice-platform}/search:${IMAGE_TAG:-latest}
+    environment:
+      <<: *env
+      PORT: 3008
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/ecommerce?schema=search_service&connection_limit=5
+
+  admin:
+    <<: *service
+    image: ${IMAGE_PREFIX:-ghcr.io/rifatbond007/microservice-platform}/admin:${IMAGE_TAG:-latest}
+    environment:
+      <<: *env
+      PORT: 3009
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/ecommerce?schema=admin_service&connection_limit=5
+
+  frontend:
+    image: ${IMAGE_PREFIX:-ghcr.io/rifatbond007/microservice-platform}/frontend:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-8080}:8080"
+    depends_on:
+      gateway: { condition: service_healthy }
+    networks: [ecommerce-network]

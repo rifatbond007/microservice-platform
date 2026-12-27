@@ -1,33 +1,16 @@
 import { createApp } from './app';
 import { config } from './config';
-import { logger } from './utils/logger';
+import { logger } from './lib/logger';
 import { prisma } from './repositories';
-import { initRabbitMQ, closeRabbitMQ, consumeEvents } from './utils/rabbitmq';
-import { paymentsService } from './modules/payments';
+import { eventBus } from './lib/events';
 
 const startServer = async () => {
   try {
     await prisma.$connect();
     logger.info('Database connected successfully');
 
-    await initRabbitMQ();
-
-    await consumeEvents(async (routingKey, data) => {
-      logger.info(`Processing event: ${routingKey}`, { data });
-
-      if (routingKey === 'order.created') {
-        const orderData = data as any;
-        logger.info(`Auto-processing payment for order ${orderData.id}`);
-        try {
-          await paymentsService.processPayment(orderData.userId, {
-            orderId: orderData.id,
-            paymentMethod: 'auto',
-          });
-        } catch (error) {
-          logger.error(`Failed to auto-process payment for order ${orderData.id}`, { error });
-        }
-      }
-    });
+    // Not awaited: an unreachable broker must not delay HTTP.
+    void eventBus.connect();
 
     const app = createApp();
 
@@ -41,7 +24,7 @@ const startServer = async () => {
 
       server.close(async () => {
         logger.info('HTTP server closed');
-        await closeRabbitMQ();
+        await eventBus.close();
         await prisma.$disconnect();
         logger.info('Database connection closed');
         process.exit(0);

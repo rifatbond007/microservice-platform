@@ -1,14 +1,11 @@
 import { Response, NextFunction } from 'express';
 import { sellersService } from './sellers.service';
-import { AuthenticatedRequest } from '../../middleware';
-
-const getToken = (req: AuthenticatedRequest): string =>
-  req.headers.authorization?.replace('Bearer ', '') || '';
+import { AuthenticatedRequest, callerOf } from '../../middleware';
 
 export class SellersController {
   async getSellerStatus(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
-      const status = await sellersService.getSellerStatus(getToken(req));
+      const status = await sellersService.getSellerStatus(callerOf(req));
       res.status(200).json({ success: true, data: status });
     } catch (error) {
       next(error);
@@ -17,7 +14,7 @@ export class SellersController {
 
   async requestSeller(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
-      await sellersService.requestSeller(getToken(req));
+      await sellersService.requestSeller(callerOf(req));
       res.status(200).json({
         success: true,
         message: 'Seller request submitted successfully',
@@ -29,7 +26,7 @@ export class SellersController {
 
   async getSellerRequests(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
-      const requests = await sellersService.getSellerRequests(getToken(req));
+      const requests = await sellersService.getSellerRequests(callerOf(req));
       res.status(200).json({ success: true, data: requests });
     } catch (error) {
       next(error);
@@ -39,7 +36,7 @@ export class SellersController {
   async approveSeller(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
       const { userId } = req.params;
-      await sellersService.approveSeller(getToken(req), userId);
+      await sellersService.approveSeller(callerOf(req), userId);
       res.status(200).json({
         success: true,
         message: 'Seller approved successfully',
@@ -52,11 +49,47 @@ export class SellersController {
   async rejectSeller(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
       const { userId } = req.params;
-      await sellersService.rejectSeller(getToken(req), userId);
+      await sellersService.rejectSeller(callerOf(req), userId);
       res.status(200).json({
         success: true,
         message: 'Seller request rejected',
       });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async getProducts(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+    try {
+      const data = await sellersService.getProducts(callerOf(req), req.query as unknown as { page: number; limit: number });
+      res.status(200).json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async getOrders(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+    try {
+      const data = await sellersService.getOrders(callerOf(req), req.query as unknown as { limit: number; offset: number });
+      res.status(200).json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async getStats(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+    try {
+      const data = await sellersService.getStats(callerOf(req));
+      res.status(200).json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async getEarnings(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+    try {
+      const data = await sellersService.getEarnings(callerOf(req));
+      res.status(200).json({ success: true, data });
     } catch (error) {
       next(error);
     }

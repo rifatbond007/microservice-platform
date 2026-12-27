@@ -3,7 +3,9 @@ export interface CategoryResponse {
   name: string;
   slug: string;
   description: string | null;
+  imageUrl: string | null;
   parentId: string | null;
+  productCount: number;
   isActive: boolean;
   sortOrder: number;
   createdAt: Date;
@@ -17,6 +19,7 @@ export interface CategoryTreeResponse {
   name: string;
   slug: string;
   description: string | null;
+  imageUrl: string | null;
   isActive: boolean;
   sortOrder: number;
   children: CategoryTreeResponse[];

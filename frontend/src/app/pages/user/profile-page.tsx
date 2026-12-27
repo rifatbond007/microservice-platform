@@ -2,7 +2,8 @@ import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { useAuthStore } from '@/store/auth-store';
-import { userApi, api } from '@/lib/api';
+import { userApi, getErrorMessage } from '@/lib/api';
+import { PASSWORD_HELP, PASSWORD_RULE } from '@/lib/utils';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -76,12 +77,12 @@ export function ProfilePage() {
         firstName: form.firstName,
         lastName: form.lastName,
         phone: form.phone,
-        avatarUrl: form.avatarUrl,
+        avatarUrl: form.avatarUrl || null,
       });
-      setUser(data.user || data);
+      setUser(data);
       setProfileSuccess('Profile updated successfully');
-    } catch {
-      setProfileError('Failed to update profile');
+    } catch (e) {
+      setProfileError(getErrorMessage(e, 'Failed to update profile'));
     } finally {
       setSaving(false);
     }
@@ -94,20 +95,17 @@ export function ProfilePage() {
       setPasswordError('Passwords do not match');
       return;
     }
-    if (passwordForm.newPassword.length < 6) {
-      setPasswordError('Password must be at least 6 characters');
+    if (!PASSWORD_RULE.test(passwordForm.newPassword)) {
+      setPasswordError(PASSWORD_HELP);
       return;
     }
     setChangingPassword(true);
     try {
-      await api.post('/auth/change-password', {
-        currentPassword: passwordForm.currentPassword,
-        newPassword: passwordForm.newPassword,
-      });
+      await userApi.changePassword(passwordForm.currentPassword, passwordForm.newPassword);
       setPasswordSuccess('Password changed successfully');
       setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
-    } catch {
-      setPasswordError('Failed to change password');
+    } catch (e) {
+      setPasswordError(getErrorMessage(e, 'Failed to change password'));
     } finally {
       setChangingPassword(false);
     }

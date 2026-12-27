@@ -17,7 +17,7 @@ const router = Router();
  *     parameters:
  *       - in: query
  *         name: q
- *         required: true
+ *         required: false
  *         schema:
  *           type: string
  *         description: Search query string
@@ -64,7 +64,7 @@ const router = Router();
  *         required: false
  *         schema:
  *           type: string
- *           enum: [price_asc, price_desc, newest, rating]
+ *           enum: [relevance, newest, price_asc, price_desc]
  *         description: Sort order
  *     responses:
  *       200:

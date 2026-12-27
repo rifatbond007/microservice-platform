@@ -5,19 +5,25 @@ export class SettingsRepository {
     return prisma.systemSetting.findUnique({ where: { key } });
   }
 
-  async findAll(category?: string) {
+  async findAll(where: { category?: string; isPublic?: boolean } = {}) {
     return prisma.systemSetting.findMany({
-      where: category ? { category } : undefined,
-      orderBy: { category: 'asc' },
+      where,
+      orderBy: [{ category: 'asc' }, { key: 'asc' }],
     });
   }
 
-  async upsert(key: string, value: string, type = 'string', category = 'general') {
-    return prisma.systemSetting.upsert({
-      where: { key },
-      update: { value, type, category },
-      create: { key, value, type, category },
-    });
+  async upsertMany(
+    settings: { key: string; value: string; type?: string; category?: string; isPublic?: boolean }[]
+  ) {
+    return prisma.$transaction(
+      settings.map(({ key, value, type, category, isPublic }) =>
+        prisma.systemSetting.upsert({
+          where: { key },
+          update: { value, type, category, isPublic },
+          create: { key, value, type, category, isPublic },
+        })
+      )
+    );
   }
 
   async delete(key: string) {

@@ -1,6 +1,9 @@
 import { Router } from 'express';
 import { sellersController } from './sellers.controller';
-import { authenticate, requireAdmin } from '../../middleware';
+import { authenticate, requireAdmin, requireSeller } from '../../middleware';
+import { validateParams, validateQuery } from '../../utils/validate';
+import { userIdSchema } from '../addresses/addresses.validator';
+import { sellerOrdersSchema, sellerProductsSchema } from './sellers.validator';
 
 const router = Router();
 
@@ -89,7 +92,7 @@ router.get('/admin/requests', authenticate, requireAdmin, sellersController.getS
  *       '403':
  *         description: Admin access required
  */
-router.post('/admin/approve/:userId', authenticate, requireAdmin, sellersController.approveSeller);
+router.post('/admin/approve/:userId', authenticate, requireAdmin, validateParams(userIdSchema), sellersController.approveSeller);
 
 /**
  * @swagger
@@ -114,6 +117,23 @@ router.post('/admin/approve/:userId', authenticate, requireAdmin, sellersControl
  *       '403':
  *         description: Admin access required
  */
-router.post('/admin/reject/:userId', authenticate, requireAdmin, sellersController.rejectSeller);
+router.post('/admin/reject/:userId', authenticate, requireAdmin, validateParams(userIdSchema), sellersController.rejectSeller);
+
+router.get(
+  '/products',
+  authenticate,
+  requireSeller,
+  validateQuery(sellerProductsSchema),
+  sellersController.getProducts
+);
+router.get(
+  '/orders',
+  authenticate,
+  requireSeller,
+  validateQuery(sellerOrdersSchema),
+  sellersController.getOrders
+);
+router.get('/stats', authenticate, requireSeller, sellersController.getStats);
+router.get('/earnings', authenticate, requireSeller, sellersController.getEarnings);
 
 export default router;

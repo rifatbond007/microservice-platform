@@ -1,12 +1,11 @@
 import { Router } from 'express';
 import { cartsController } from './carts.controller';
 import { authenticate } from '../../middleware';
-import { validate } from '../../utils/validate';
+import { validate, validateParams } from '../../utils/validate';
 import { 
   addToCartSchema, 
   updateCartItemSchema, 
-  applyCouponSchema
-} from './carts.validator';
+  applyCouponSchema, cartIdSchema } from './carts.validator';
 
 const router = Router();
 
@@ -253,5 +252,24 @@ router.delete('/:cartId/coupon', authenticate, cartsController.removeCoupon);
  *         description: Cart not found
  */
 router.delete('/:cartId', authenticate, cartsController.deleteCart);
+
+/**
+ * @swagger
+ * /carts/{cartId}:
+ *   get:
+ *     summary: Get one of your carts by id
+ *     tags: [Carts]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: cartId
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     responses:
+ *       200: { description: Cart with items }
+ *       404: { description: Not found or not yours }
+ */
+router.get('/:cartId', authenticate, validateParams(cartIdSchema), cartsController.getCartById);
 
 export default router;

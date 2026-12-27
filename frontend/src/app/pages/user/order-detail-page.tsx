@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { orderApi } from '@/lib/api';
+import { orderApi, paymentApi, getErrorMessage } from '@/lib/api';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -13,43 +13,52 @@ import { AlertCircle, CreditCard, MapPin, ArrowLeft, Package, Truck, RotateCcw }
 
 interface OrderItem {
   id: string;
-  product: { id: string; name: string; images: string[]; price: number };
+  productId: string;
+  name: string;
+  imageUrl?: string | null;
   quantity: number;
-  price: number;
+  unitPrice: number;
+  totalPrice: number;
 }
 
 interface ShippingAddress {
-  street: string;
+  firstName: string;
+  lastName: string;
+  addressLine1: string;
+  addressLine2?: string | null;
   city: string;
   state: string;
-  zipCode: string;
+  postalCode: string;
   country: string;
 }
 
 interface Payment {
-  method: string;
+  paymentMethod: string;
   status: string;
-  transactionId?: string;
+  transactionId?: string | null;
 }
 
 interface Order {
   id: string;
+  orderNumber: string;
   status: string;
+  financialStatus: string;
   total: number;
   subtotal: number;
-  shipping: number;
+  taxTotal: number;
+  shippingTotal: number;
   createdAt: string;
   items: OrderItem[];
   shippingAddress?: ShippingAddress;
-  payment?: Payment;
 }
 
 const statusBadgeVariant: Record<string, 'warning' | 'default' | 'secondary' | 'success' | 'destructive'> = {
-  Pending: 'warning',
-  Processing: 'default',
-  Shipped: 'secondary',
-  Delivered: 'success',
-  Cancelled: 'destructive',
+  pending: 'warning',
+  confirmed: 'default',
+  processing: 'default',
+  shipped: 'secondary',
+  delivered: 'success',
+  cancelled: 'destructive',
 };
 
 function OrderDetailSkeleton() {
@@ -87,6 +96,9 @@ export function OrderDetailPage() {
   const [order, setOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [payment, setPayment] = useState<Payment | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState('');
   const [returnDialogOpen, setReturnDialogOpen] = useState(false);
   const [returnReason, setReturnReason] = useState('');
   const [returning, setReturning] = useState(false);
@@ -101,7 +113,9 @@ export function OrderDetailPage() {
     setError('');
     try {
       const r = await orderApi.getOrder(id);
-      setOrder(r.data.order || r.data);
+      setOrder(r.data);
+      // 404 just means nobody has tried to pay yet.
+      setPayment(await paymentApi.getPaymentByOrderId(id).then((p) => p.data, () => null));
     } catch {
       setError('Failed to load order');
     } finally {
@@ -110,6 +124,19 @@ export function OrderDetailPage() {
   }, [id]);
 
   useEffect(() => { load(); }, [load]);
+
+  const act = async (action: () => Promise<unknown>, fallback: string) => {
+    setBusy(true);
+    setActionError('');
+    try {
+      await action();
+      await load();
+    } catch (e) {
+      setActionError(getErrorMessage(e, fallback));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const container = {
     hidden: { opacity: 0 },
@@ -138,17 +165,17 @@ export function OrderDetailPage() {
     setReturnSuccess('');
     try {
       await orderApi.requestReturn(id!, {
-        items: [{ productId: returnItemId, quantity: returnQuantity }],
+        items: [{ productId: order!.items.find((i) => i.id === returnItemId)!.productId, quantity: returnQuantity }],
         reason: returnReason,
       });
       setReturnSuccess('Return request submitted successfully');
       setReturnDialogOpen(false);
-    } catch {
-      setReturnError('Failed to submit return request');
+    } catch (e) {
+      setReturnError(getErrorMessage(e, 'Failed to submit return request'));
     } finally {
       setReturning(false);
     }
-  }, [id, returnItemId, returnQuantity, returnReason]);
+  }, [id, order, returnItemId, returnQuantity, returnReason]);
 
   if (loading) return <OrderDetailSkeleton />;
 
@@ -208,7 +235,7 @@ export function OrderDetailPage() {
         className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8"
       >
         <div>
-          <h1 className="text-3xl font-bold">Order #{order.id.slice(0, 8)}</h1>
+          <h1 className="text-3xl font-bold">{order.orderNumber}</h1>
           <p className="text-muted-foreground mt-1">
             {new Date(order.createdAt).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}
           </p>
@@ -253,19 +280,19 @@ export function OrderDetailPage() {
                     className="flex items-center gap-4 p-3 rounded-xl hover:bg-muted/50 transition-colors group"
                   >
                     <div className="w-16 h-16 bg-muted rounded-xl flex-shrink-0 flex items-center justify-center overflow-hidden group-hover:scale-105 transition-transform duration-300">
-                      {item.product.images[0] ? (
-                        <img src={item.product.images[0]} alt={item.product.name} className="w-full h-full object-cover rounded-xl" />
+                      {item.imageUrl ? (
+                        <img src={item.imageUrl} alt={item.name} className="w-full h-full object-cover rounded-xl" />
                       ) : (
                         <Package className="h-6 w-6 text-muted-foreground" />
                       )}
                     </div>
                     <div className="flex-1 min-w-0">
-                      <Link to={`/products/${item.product.id}`} className="font-medium hover:text-primary transition-colors truncate block">
-                        {item.product.name}
+                      <Link to={`/products/${item.productId}`} className="font-medium hover:text-primary transition-colors truncate block">
+                        {item.name}
                       </Link>
-                      <p className="text-sm text-muted-foreground mt-0.5">Qty: {item.quantity} × ${item.price.toFixed(2)}</p>
+                      <p className="text-sm text-muted-foreground mt-0.5">Qty: {item.quantity} × ${item.unitPrice.toFixed(2)}</p>
                     </div>
-                    <p className="font-semibold text-lg">${(item.price * item.quantity).toFixed(2)}</p>
+                    <p className="font-semibold text-lg">${item.totalPrice.toFixed(2)}</p>
                   </motion.div>
                 ))}
               </CardContent>
@@ -287,9 +314,10 @@ export function OrderDetailPage() {
                       <Truck className="h-4 w-4 text-primary" />
                     </div>
                     <div>
-                      <p className="font-medium">{order.shippingAddress.street}</p>
+                      <p className="font-medium">{order.shippingAddress.firstName} {order.shippingAddress.lastName}</p>
+                      <p className="text-sm">{order.shippingAddress.addressLine1}{order.shippingAddress.addressLine2 && `, ${order.shippingAddress.addressLine2}`}</p>
                       <p className="text-muted-foreground text-sm">
-                        {order.shippingAddress.city}, {order.shippingAddress.state} {order.shippingAddress.zipCode}
+                        {order.shippingAddress.city}, {order.shippingAddress.state} {order.shippingAddress.postalCode}
                       </p>
                       <p className="text-muted-foreground text-sm">{order.shippingAddress.country}</p>
                     </div>
@@ -299,7 +327,7 @@ export function OrderDetailPage() {
             </motion.div>
           )}
 
-          {order.payment && (
+          {payment && (
             <motion.div variants={item}>
               <Card className="overflow-hidden">
                 <CardHeader className="border-b bg-muted/30">
@@ -311,18 +339,18 @@ export function OrderDetailPage() {
                 <CardContent className="p-4 space-y-3">
                   <div className="flex items-center justify-between text-sm border-b pb-2">
                     <span className="text-muted-foreground">Method</span>
-                    <span className="font-medium capitalize">{order.payment.method}</span>
+                    <span className="font-medium capitalize">{payment.paymentMethod}</span>
                   </div>
                   <div className="flex items-center justify-between text-sm border-b pb-2">
                     <span className="text-muted-foreground">Status</span>
-                    <Badge variant={order.payment.status === 'completed' ? 'success' : 'warning'} className="capitalize">
-                      {order.payment.status}
+                    <Badge variant={payment.status === 'completed' ? 'success' : 'warning'} className="capitalize">
+                      {payment.status}
                     </Badge>
                   </div>
-                  {order.payment.transactionId && (
+                  {payment.transactionId && (
                     <div className="flex items-center justify-between text-sm">
                       <span className="text-muted-foreground">Transaction ID</span>
-                      <span className="font-mono text-xs">{order.payment.transactionId}</span>
+                      <span className="font-mono text-xs">{payment.transactionId}</span>
                     </div>
                   )}
                 </CardContent>
@@ -340,11 +368,15 @@ export function OrderDetailPage() {
               <CardContent className="p-4 space-y-3">
                 <div className="flex justify-between text-sm">
                   <span className="text-muted-foreground">Subtotal</span>
-                  <span>${(order.subtotal || order.total).toFixed(2)}</span>
+                  <span>${order.subtotal.toFixed(2)}</span>
+                </div>
+                <div className="flex justify-between text-sm">
+                  <span className="text-muted-foreground">Tax</span>
+                  <span>${order.taxTotal.toFixed(2)}</span>
                 </div>
                 <div className="flex justify-between text-sm">
                   <span className="text-muted-foreground">Shipping</span>
-                  <span>{order.shipping ? `$${order.shipping.toFixed(2)}` : <Badge variant="success" className="text-[10px] px-1.5 py-0">FREE</Badge>}</span>
+                  <span>{order.shippingTotal ? `$${order.shippingTotal.toFixed(2)}` : <Badge variant="success" className="text-[10px] px-1.5 py-0">FREE</Badge>}</span>
                 </div>
                 <div className="flex justify-between font-semibold text-lg border-t pt-3">
                   <span>Total</span>
@@ -354,7 +386,26 @@ export function OrderDetailPage() {
             </Card>
           </motion.div>
 
-          {order.status?.toLowerCase() === 'delivered' && (
+          {actionError && <p role="alert" className="text-sm text-destructive">{actionError}</p>}
+
+          {order.status === 'pending' && order.financialStatus !== 'paid' && (
+            <Button className="w-full rounded-xl h-12 gap-2" disabled={busy} onClick={() => act(async () => {
+              const { data } = await paymentApi.processPayment({ orderId: order.id, paymentMethod: 'card' });
+              if (data.status === 'failed') throw new Error(data.failureMessage || 'The payment was declined');
+            }, 'Payment failed')}>
+              <CreditCard className="h-4 w-4" /> Pay now
+            </Button>
+          )}
+
+          {['pending', 'confirmed'].includes(order.status) && (
+            <Button variant="outline" className="w-full rounded-xl h-12" disabled={busy} onClick={() => {
+              if (window.confirm('Cancel this order?')) act(() => orderApi.cancelOrder(order.id), 'Could not cancel the order');
+            }}>
+              Cancel order
+            </Button>
+          )}
+
+          {order.status === 'delivered' && (
             <motion.div variants={item}>
               <Dialog open={returnDialogOpen} onOpenChange={setReturnDialogOpen}>
                 <DialogTrigger asChild>
@@ -386,7 +437,7 @@ export function OrderDetailPage() {
                         <option value="">Select an item...</option>
                         {order.items.map(item => (
                           <option key={item.id} value={item.id}>
-                            {item.product.name} (Qty: {item.quantity})
+                            {item.name} (Qty: {item.quantity})
                           </option>
                         ))}
                       </select>

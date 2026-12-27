@@ -25,6 +25,12 @@ export interface AuthResponse {
   tokens: AuthTokens;
 }
 
+/** No tokens until the email is verified. */
+export interface RegisterResponse {
+  user: UserResponse;
+  tokens?: AuthTokens;
+}
+
 export interface RegisterInput {
   email: string;
   password: string;

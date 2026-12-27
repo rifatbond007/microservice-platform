@@ -43,35 +43,28 @@ export function DashboardPage() {
       try {
         const [ordersRes, notifRes, wishlistsRes, addressesRes] = await Promise.allSettled([
           orderApi.getOrders({ limit: 5 }),
-          notificationApi.list({ limit: 50 }),
+          notificationApi.list({ limit: 1 }),
           userApi.getWishlists(),
           userApi.getAddresses(),
         ]);
 
         if (cancelled) return;
 
-        const ordersData =
-          ordersRes.status === 'fulfilled' ? (ordersRes.value.data as { orders?: unknown[]; total?: number }) : null;
-        const notifData =
-          notifRes.status === 'fulfilled'
-            ? (notifRes.value.data as { notifications?: Array<{ readAt?: string | null }>; total?: number })
-            : null;
-        const wishlistsData =
-          wishlistsRes.status === 'fulfilled' ? (wishlistsRes.value.data as { wishlists?: unknown[] }) : null;
-        const addressesData =
-          addressesRes.status === 'fulfilled' ? (addressesRes.value.data as { addresses?: unknown[] }) : null;
-
-        setRecentOrders(ordersData?.orders ?? []);
+        const value = <T,>(result: PromiseSettledResult<{ data: T }>) =>
+          result.status === 'fulfilled' ? result.value.data : null;
+        const orders = value(ordersRes);
+        setRecentOrders(orders?.orders ?? []);
         setCounts({
-          orders: ordersData?.total ?? ordersData?.orders?.length ?? 0,
-          unread:
-            notifData?.notifications?.filter((n) => !n.readAt).length ?? 0,
-          wishlists: wishlistsData?.wishlists?.length ?? 0,
-          addresses: addressesData?.addresses?.length ?? 0,
+          orders: orders?.pagination.total ?? 0,
+          unread: value(notifRes)?.unreadCount ?? 0,
+          wishlists: value(wishlistsRes)?.length ?? 0,
+          addresses: value(addressesRes)?.length ?? 0,
         });
+        const failed = [ordersRes, notifRes, wishlistsRes, addressesRes].find((r) => r.status === 'rejected');
+        if (failed) throw (failed as PromiseRejectedResult).reason;
       } catch (err) {
         toast({
-          title: 'Failed to load dashboard',
+          title: 'Some of your dashboard could not be loaded',
           description: getErrorMessage(err),
           variant: 'destructive',
         });
@@ -85,7 +78,7 @@ export function DashboardPage() {
     };
   }, [toast]);
 
-  const firstName = user?.email?.split('@')[0] ?? 'there';
+  const firstName = user?.firstName ?? user?.email?.split('@')[0] ?? 'there';
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-12">
@@ -214,7 +207,7 @@ export function DashboardPage() {
                     >
                       <div>
                         <p className="text-sm font-bold text-foreground">
-                          #{order.orderNumber ?? order.id.slice(0, 8)}
+                          {order.orderNumber ?? order.id.slice(0, 8)}
                         </p>
                         <p className="text-xs text-muted-foreground">
                           {order.createdAt

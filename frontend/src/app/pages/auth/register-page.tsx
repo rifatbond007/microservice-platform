@@ -10,14 +10,15 @@ export function RegisterPage() {
   const { register, isLoading } = useAuthStore();
   const [formData, setFormData] = useState({ email: '', password: '', username: '', firstName: '', lastName: '' });
   const [error, setError] = useState('');
+  const [checkEmail, setCheckEmail] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     try {
-      await register(formData);
-      navigate('/');
+      if (await register(formData)) navigate('/');
+      else setCheckEmail(true);
     } catch (err: any) {
       setError(err.response?.data?.error?.message || 'Registration failed');
     }
@@ -38,7 +39,13 @@ export function RegisterPage() {
           </p>
         </div>
 
-        <form onSubmit={handleSubmit}>
+        {checkEmail && (
+          <div className="px-8 py-8 space-y-4 text-sm text-foreground" role="status">
+            <p>We sent a verification link to {formData.email}. Open it to activate your account, then sign in.</p>
+            <Link to="/login" className="font-bold hover:underline">Go to sign in</Link>
+          </div>
+        )}
+        <form onSubmit={handleSubmit} hidden={checkEmail}>
           <div className="px-8 py-8 space-y-5">
             {error && (
               <div className="text-sm text-foreground p-3 border border-border bg-muted">
@@ -85,9 +92,6 @@ export function RegisterPage() {
                   placeholder="Min. 8 characters"
                   className="pr-10"
                 />
-                <p className="mt-2 text-xs text-[#777777]">
-                  Must be 8+ characters with at least one uppercase letter, one lowercase letter, and one number.
-                </p>
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
@@ -96,6 +100,9 @@ export function RegisterPage() {
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
               </div>
+              <p className="mt-2 text-xs text-muted-foreground">
+                Must be 8+ characters with at least one uppercase letter, one lowercase letter, and one number.
+              </p>
             </div>
           </div>
 

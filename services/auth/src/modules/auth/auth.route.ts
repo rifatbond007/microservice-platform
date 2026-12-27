@@ -2,7 +2,8 @@ import { Router } from 'express';
 import { authController } from './auth.controller';
 import { authenticate, requireAdmin } from './auth.middleware';
 import { loginRateLimiter, authRateLimiter } from '../../middleware/rate-limit.middleware';
-import { validate } from '../../utils/validate';
+import { validate, validateParams } from '../../utils/validate';
+import { sellerParamsSchema } from '../admin/admin.validator';
 import {
   registerSchema,
   loginSchema,
@@ -349,7 +350,7 @@ router.get('/admin/seller-requests', authenticate, requireAdmin, authController.
  *       '403':
  *         description: Admin access required
  */
-router.post('/admin/seller-requests/:userId/approve', authenticate, requireAdmin, authController.approveSeller);
+router.post('/admin/seller-requests/:userId/approve', authenticate, requireAdmin, validateParams(sellerParamsSchema), authController.approveSeller);
 
 /**
  * @swagger
@@ -374,6 +375,6 @@ router.post('/admin/seller-requests/:userId/approve', authenticate, requireAdmin
  *       '403':
  *         description: Admin access required
  */
-router.post('/admin/seller-requests/:userId/reject', authenticate, requireAdmin, authController.rejectSeller);
+router.post('/admin/seller-requests/:userId/reject', authenticate, requireAdmin, validateParams(sellerParamsSchema), authController.rejectSeller);
 
 export default router;

@@ -35,7 +35,7 @@ The single source of truth for how the platform fits together. If this file disa
                                   + `product.events`)
 ```
 
-There is **no** `packages/` folder, no Lerna, no Turbo, no monorepo build orchestrator. It's plain npm workspaces over `services/*`. Do not add one without team discussion.
+Plain npm workspaces over `packages/*` and `services/*`, with no build orchestrator (Lerna, Turbo). Do not add one without team discussion.
 
 ## Services
 
@@ -47,7 +47,7 @@ There is **no** `packages/` folder, no Lerna, no Turbo, no monorepo build orches
 | 4 | product       | 3003 | `product_service`    | no            | Categories, brands, products, variants, inventory, warehouses |
 | 5 | cart          | 3004 | `cart_service`       | yes           | Active cart, saved carts |
 | 6 | order         | 3005 | `order_schema`       | yes           | Orders, items, status history, shipments, refunds, returns |
-| 7 | payment       | 3006 | `payment_service`    | yes           | Payments, refunds, Stripe webhooks + generic webhook endpoint |
+| 7 | payment       | 3006 | `payment_service`    | yes           | Payments, refunds, Stripe webhooks |
 | 8 | notification  | 3007 | `notification_service` | yes         | Preferences, notifications, email queue, templates |
 | 9 | search        | 3008 | `search_service`     | no            | Product search index (read-side), suggestions, trending, click log |
 | 10 | admin        | 3009 | `admin_service`      | yes (admin)   | Dashboard, manage users/products/orders/settings |
@@ -60,13 +60,15 @@ Source of truth: `services/gateway/src/modules/router/router.controller.ts` → 
 |------------------------------|------------------|------|
 | `/api/v1/auth`               | auth             | optional |
 | `/api/v1/users`              | user             | yes |
-| `/api/v1/sellers`, `/api/v1/seller` | user       | yes |
+| `/api/v1/users/me/reviews/product` | user       | no |
+| `/api/v1/sellers`            | user             | yes |
 | `/api/v1/products`, `/api/v1/categories`, `/api/v1/brands`, `/api/v1/variants`, `/api/v1/inventory` | product | optional |
 | `/api/v1/carts`, `/api/v1/saved-carts` | cart      | yes |
 | `/api/v1/orders`             | order            | yes |
 | `/api/v1/payments`           | payment          | yes |
 | `/api/v1/notifications`      | notification     | yes |
 | `/api/v1/search`             | search           | optional |
+| `/api/v1/admin/settings/public` | admin         | no |
 | `/api/v1/admin`              | admin            | yes |
 | `/api/v1/webhooks`           | payment          | no — verified by service |
 
@@ -83,7 +85,7 @@ Gateway exposes:
 - **Single PostgreSQL 16 instance** — one DB (`ecommerce`), one user (`postgres`).
 - **Per-service schema** isolation. Each service scopes itself via `?schema=<schema>` in its `DATABASE_URL`.
 - **Schemas are created at infra bring-up** by `infra/postgres/init-scripts/init-schemas.sql`. The schema list is the contract.
-- **Migrations**: `npx prisma db push` per service in dev. There are no migration files checked in; CI mirrors dev with `prisma db push --accept-data-loss` (see [ADR-0002](adr/0002-migrations.md) for the production migration plan).
+- **Migrations**: `npx prisma db push` per service in dev. There are no migration files checked in; CI and the `migrate` image run `prisma db push`, which stops on a change that would lose data (see [ADR-0002](adr/0002-migrations.md) for the production migration plan).
 - **No cross-schema reads in business code**. Analytics views in admin are the only documented exception, and they don't exist yet.
 
 ### Schema ownership
@@ -105,28 +107,33 @@ Gateway exposes:
 
 - Sessions and refresh-token bookkeeping (auth service).
 - Per-service caching (cart, product detail, search suggestions) — TTLs are service-local; pick a sensible value and document it in the module that owns the cache.
-- Idempotency keys for payments.
 
 Key namespacing convention: `<service>:<entity>:<id>` (e.g., `cart:cart:<userId>`).
 
 ## RabbitMQ
 
-A single topic exchange is currently in active use:
+Services use `EventBus` from `@ecommerce/events`. Every message is `{ data, timestamp }`; handlers receive `data`.
 
-| Exchange          | Routing key pattern | Producers | Consumers | Notes |
-|-------------------|---------------------|-----------|-----------|-------|
-| `product.events`  | `product.*`         | product   | search    | Catalog reindex. |
+| Exchange           | Routing key            | Producer | Consumers |
+|--------------------|------------------------|----------|-----------|
+| `ecommerce.events` | `user.registered`      | auth     | notification |
+| `ecommerce.events` | `order.created`        | order    | notification |
+| `ecommerce.events` | `order.status_changed` | order    | notification |
+| `ecommerce.events` | `payment.completed`    | payment  | order, notification |
+| `ecommerce.events` | `payment.failed`       | payment  | order, notification |
+| `ecommerce.events` | `payment.refunded`     | payment  | order |
+| `product.events`   | `product.*`            | product  | search |
 
-`payment` and `notification` have `amqplib` declared as a dep with a `rabbitmq.ts` util but no live publish/consume code wired into `index.ts` today.
+Events are published after the database commit and never fail the request. There is no outbox, so an event is lost if the broker is down at that moment. Exchanges and queues are declared by the services that use them.
 
-When you add a new event flow: define the exchange name + routing key here first, then implement the publisher and consumer. Do not invent new exchanges without updating this section.
+When you add an event, add it to this table first. Do not invent new exchanges.
 
 ## Authentication
 
 - **JWT access tokens** — HS256, 15-minute TTL, signed with `JWT_SECRET`.
 - **Refresh tokens** — 7-day TTL, signed with `JWT_REFRESH_SECRET`, persisted as `Session` rows in `auth.sessions`.
 - **Header** — `Authorization: Bearer <token>`.
-- The **gateway validates** the JWT, then forwards `x-user-id`, `x-user-email`, `x-user-role` to downstream services so they don't re-validate.
+- The **gateway validates** the JWT, then forwards `x-user-id`, `x-user-email`, `x-user-role` to downstream services. Each service resolves the user again through auth's `/auth/me` (cached for a few seconds), so a disabled account or changed role takes effect quickly.
 - **Failed logins** — `LoginAttempt` rows + a `lockedUntil` window on the user (auth-service implementation).
 
 Token refresh: `POST /api/v1/auth/refresh` (handled by auth service).
@@ -140,14 +147,15 @@ downstream service before any controller code runs.
 
 - **Sign algorithm** — HMAC-SHA256 over `${METHOD}\n${originalUrl}\n${ts}\n${sha256(body)}`.
   `originalUrl` includes the query string, so `?status=shipped` is part of the
-  signature. Helpers live in `services/gateway/src/utils/sign.ts` and
-  `services/<svc>/src/utils/sign.ts`.
+  signature. The one implementation lives in `packages/inter-service`
+  (`@ecommerce/inter-service`); each service binds it to its config in
+  `services/<svc>/src/lib/inter-service.ts`.
 - **Headers set by the gateway** on every proxied request:
   - `x-inter-service-signature` — hex HMAC
   - `x-inter-service-timestamp` — unix seconds
   - `x-inter-service-key-id` — defaults to `v1`
-- **Verifier** — `services/<svc>/src/utils/verify.ts` exports
-  `verifyInterServiceSignature(...)` and is mounted via
+- **Verifier** — `verifyInterServiceSignature(...)` from `@ecommerce/inter-service`,
+  mounted via
   `services/<svc>/src/middleware/inter-service.middleware.ts` ahead of the
   per-route auth middleware in `app.ts`. Enforces:
   - All three headers present
@@ -159,43 +167,18 @@ downstream service before any controller code runs.
   all 10 services. In production it MUST NOT be the placeholder value
   (`__SETME_INTER_SERVICE_SECRET_IN_PROD__`); services refuse to boot. Generate
   with `openssl rand -base64 48`.
-- **Rejection** — any failure throws `UnauthorizedError`, the global error
+- **Rejection** — any failure throws a 401 `AppError`, the global error
   middleware serializes it to `{ success:false, error:{ code:"INTER_SERVICE_SIGNATURE_INVALID", ... } }`
   with HTTP 401.
 - **Allow-list** — the payment service allow-lists `/api/v1/webhooks/*` so
   Stripe webhooks (which carry their own `stripe-signature` header) bypass the
-  HMAC check. The auth service allow-lists the public login/register/refresh
-  endpoints so the browser can reach them directly when the gateway is
-  bypassed in dev/e2e. The admin service skips the check when a request
-  carries `x-internal-admin-call: true` (defence-in-depth; the existing
-  `internalAdminCallGuard` middleware handles that flow).
-- **Outbound signing** — when a service calls another service directly (e.g.
-  payment → order at `:3005`, order → cart at `:3004`), it uses
-  `buildSignedHeaders({ method, path, body })` from its own `src/utils/sign.ts`
-  to attach the three headers. Calls that already go through the gateway
-  (admin → user/order/product) are auto-signed by the gateway.
-
-  Current outbound-signed call sites:
-  - `payment → order` (sign payment → order create, capture, refund) —
-    `services/payment/src/modules/payments/payments.service.ts`
-  - `order → cart` (fetch cart contents before creating an order) —
-    `services/order/src/modules/orders/orders.service.ts`
-  - **/me enrich (7 services)** — every downstream service that verifies a
-    Bearer token by calling `GET /api/v1/auth/me` now signs that call too,
-    because `/me` is behind `verifyInterService` and the auth service
-    rejects unsigned requests with `INTER_SERVICE_SIGNATURE_INVALID`.
-    The 7 signers are: `admin`, `notification`, `order`, `payment`,
-    `product`, `search`, `user`. Each has its own `ME_PATH = '/api/v1/auth/me'`
-    constant and `buildSignedHeaders({ method: 'GET', path: ME_PATH, body: '' })`
-    in `services/<svc>/src/middleware/auth.middleware.ts`.
-- **Direct-path bypass** — the defence-in-depth that ultimately closes the
-  gap is network-level: only the gateway should be reachable on its port. In
-  dev, `scripts/api-test.sh` runs `test_inter_service_auth` to assert forged
-  `x-user-id` requests against `:3005` and `:3006` get 401.
-
-If you add a new inter-service call that doesn't go through the gateway, sign
-it with `buildSignedHeaders`. Every new direct call widens the trust gap
-unless it carries the HMAC.
+  HMAC check. Nothing else is exempt, and no header skips the check.
+- **Outbound signing** — services call each other directly, never through the
+  gateway, using `buildServiceRequest(...)` from their own
+  `src/lib/inter-service.ts`. It signs the exact path, query and body sent.
+- **Internal-only endpoints** (stock deduct/restore, rating updates) also need an
+  `x-internal-service` header. The gateway strips `x-user-*`, `x-internal-*` and
+  `x-inter-service-*` from client requests, so a browser can never send one.
 
 ## Canonical error shape
 
@@ -227,7 +210,6 @@ Every service throws `AppError(statusCode, errorCode, message[, details])`. Erro
 ```
 .
 ├── README.md                ← quick start + service table
-├── PUKU.md                  ← puku-cli session notes
 ├── AGENTS.md                ← agent-specific notes
 ├── CLAUDE.md                ← Claude Code specific notes
 ├── Makefile                 ← canonical command surface
@@ -235,7 +217,6 @@ Every service throws `AppError(statusCode, errorCode, message[, details])`. Erro
 ├── infra/                   ← docker-compose, postgres init scripts
 ├── services/                ← 10 microservices
 ├── frontend/                ← Vite + React
-├── planning/                ← phased build plans
 ├── scripts/                 ← api-test.sh and helpers
 └── docs/                    ← architecture, API, operations
 ```

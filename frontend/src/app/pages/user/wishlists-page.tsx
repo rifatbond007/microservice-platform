@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { userApi, productApi } from '@/lib/api';
+import { userApi, productApi, getErrorMessage } from '@/lib/api';
+import { useToast } from '@/components/ui/toast';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -18,49 +19,68 @@ interface WishlistItemData {
 interface ProductData {
   id: string;
   name: string;
-  basePrice: string;
+  basePrice: number;
   images: string[];
   slug: string;
 }
 
+interface Wishlist {
+  id: string;
+  name: string;
+  items: WishlistItemData[];
+}
+
 export function WishlistsPage() {
-  const [wishlistId, setWishlistId] = useState<string | null>(null);
-  const [items, setItems] = useState<WishlistItemData[]>([]);
+  const { toast } = useToast();
+  const [lists, setLists] = useState<Wishlist[]>([]);
+  const [selected, setSelected] = useState<string | null>(null);
   const [products, setProducts] = useState<Map<string, ProductData>>(new Map());
   const [loading, setLoading] = useState(true);
 
+  const current = lists.find((l) => l.id === selected) ?? lists[0];
+  const items = current?.items ?? [];
+
+  const fail = (e: unknown) => toast({ title: 'Something went wrong', description: getErrorMessage(e), variant: 'destructive' });
+
   const load = async () => {
-    setLoading(true);
     try {
-      const r = await userApi.getWishlists();
-      const wishlists = Array.isArray(r.data) ? r.data : [];
-      if (wishlists.length > 0) {
-        setWishlistId(wishlists[0].id);
-        const wishlistItems = wishlists[0].items || [];
-        setItems(wishlistItems);
-        const ids = [...new Set<string>(wishlistItems.map((i: WishlistItemData) => i.productId))];
-        const productMap = new Map<string, ProductData>();
-        await Promise.all(ids.map(async (pid) => {
-          try {
-            const pr = await productApi.getProduct(pid);
-            const p = Array.isArray(pr.data) ? pr.data[0] : pr.data;
-            if (p && p.id) productMap.set(pid, p);
-          } catch { /* skip */ }
-        }));
-        setProducts(productMap);
-      }
-    } catch { /* ignore */ }
+      const { data } = (await userApi.getWishlists()) as { data: Wishlist[] };
+      const ids = [...new Set(data.flatMap((l) => (l.items ?? []).map((i) => i.productId)))];
+      const found = await Promise.all(ids.map((id) => productApi.getProduct(id).then((r) => r.data as ProductData, () => null)));
+      setProducts(new Map(found.filter((p) => p !== null).map((p) => [p.id, p])));
+      setLists(data);
+    } catch (e) { fail(e); }
     setLoading(false);
   };
 
+  // Load once on mount
   useEffect(() => { load(); }, []);
 
-  const handleRemove = async (productId: string) => {
-    if (!wishlistId) return;
+  const handleCreate = async () => {
+    const name = window.prompt('Name your wishlist')?.trim();
+    if (!name) return;
     try {
-      await userApi.removeWishlistItem(wishlistId, productId);
-      setItems(prev => prev.filter(i => i.productId !== productId));
-    } catch { /* ignore */ }
+      const { data } = await userApi.createWishlist(name);
+      setLists((prev) => [...prev, { ...data, items: data.items ?? [] }]);
+      setSelected(data.id);
+    } catch (e) { fail(e); }
+  };
+
+  const handleDeleteList = async () => {
+    if (!current || !window.confirm(`Delete "${current.name}"?`)) return;
+    try {
+      await userApi.deleteWishlist(current.id);
+      setLists((prev) => prev.filter((l) => l.id !== current.id));
+      setSelected(null);
+    } catch (e) { fail(e); }
+  };
+
+  const handleRemove = async (productId: string) => {
+    if (!current) return;
+    try {
+      await userApi.removeWishlistItem(current.id, productId);
+      setLists((prev) => prev.map((l) => (l.id === current.id ? { ...l, items: l.items.filter((i) => i.productId !== productId) } : l)));
+    } catch (e) { fail(e); }
   };
 
   if (loading) {
@@ -81,8 +101,15 @@ export function WishlistsPage() {
             Saved Items
           </p>
           <h1 className="mt-3 text-2xl md:text-3xl font-bold text-foreground">
-            My Wishlist
+            {current?.name ?? 'My Wishlist'}
           </h1>
+          <div className="mt-4 flex flex-wrap gap-2">
+            {lists.length > 1 && lists.map((l) => (
+              <Button key={l.id} size="sm" variant={l.id === current?.id ? 'default' : 'outline'} onClick={() => setSelected(l.id)}>{l.name}</Button>
+            ))}
+            <Button size="sm" variant="outline" onClick={handleCreate}>New wishlist</Button>
+            {current && <Button size="sm" variant="ghost" onClick={handleDeleteList}>Delete wishlist</Button>}
+          </div>
         </div>
 
         {items.length === 0 ? (
@@ -124,9 +151,9 @@ export function WishlistsPage() {
                           {product?.name || 'Product'}
                         </h3>
                       </Link>
-                      {product?.basePrice && (
+                      {product && (
                         <p className="mt-2 text-base font-bold text-foreground">
-                          ${parseFloat(product.basePrice).toFixed(2)}
+                          ${product.basePrice.toFixed(2)}
                         </p>
                       )}
                       <div className="mt-3">

@@ -9,13 +9,22 @@ A full-featured e-commerce platform built with **10 Node.js / Express microservi
 ```bash
 make infra-up        # PostgreSQL:5433, Redis:6379, RabbitMQ:5672/15672 (with health waits)
 make setup           # npm install + prisma generate + db push (all services)
-make dev-all         # all 10 services + frontend concurrently (ts-node-dev hot-reload)
+make dev-all         # all 10 services concurrently (ts-node-dev hot-reload)
 ```
 
 Single service: `make dev-auth` (replace `auth` with any service name).
 Frontend only: `make dev-frontend` → http://localhost:5173
 
 **Node ≥ 20, npm ≥ 10.** Docker required for infra.
+
+To run everything from the published images instead:
+
+```bash
+cp infra/.env.example infra/.env   # then set the three secrets
+make docker-up                     # http://localhost:8080
+```
+
+> Payments are simulated. No provider is connected and no card is ever charged.
 
 ---
 
@@ -29,7 +38,7 @@ Frontend only: `make dev-frontend` → http://localhost:5173
 | 4 | product       | 3003 | `product_service`    | Categories, brands, products, variants, inventory, warehouses |
 | 5 | cart          | 3004 | `cart_service`       | Active cart, saved carts |
 | 6 | order         | 3005 | `order_schema`       | Orders, items, status history, shipments, refunds, returns |
-| 7 | payment       | 3006 | `payment_service`    | Payments, refunds, Stripe + generic webhooks |
+| 7 | payment       | 3006 | `payment_service`    | Payments, refunds, Stripe webhook |
 | 8 | notification  | 3007 | `notification_service` | Preferences, notifications, email queue |
 | 9 | search        | 3008 | `search_service`     | Product search index, suggestions, trending |
 | 10 | admin        | 3009 | `admin_service`      | Dashboard, manage users/products/orders/settings |
@@ -49,7 +58,7 @@ Full per-service endpoint catalog → [docs/SERVICE_LIST.md](docs/SERVICE_LIST.m
 | Cache        | Redis 7.2 |
 | Messaging    | RabbitMQ 3.12 |
 | Auth         | JWT (HS256) access 15m + refresh 7d |
-| Payments     | Stripe (optional — mock provider if `STRIPE_SECRET_KEY` empty) |
+| Payments     | Mock provider only (Stripe webhook verification exists, charging does not) |
 
 ---
 
@@ -59,12 +68,13 @@ Full per-service endpoint catalog → [docs/SERVICE_LIST.md](docs/SERVICE_LIST.m
 .
 ├── README.md                ← you are here
 ├── Makefile                 ← canonical command surface (make help for full list)
-├── package.json             ← npm workspaces over services/*
-├── infra/                   ← docker-compose, postgres init, rabbitmq definitions
+├── package.json             ← npm workspaces over packages/* and services/*
+├── packages/                ← shared code: common, inter-service, events, tsconfig
+├── docker/                  ← Dockerfiles for services, frontend and migrations
+├── infra/                   ← docker-compose, postgres init
 ├── services/                ← 10 microservices (gateway, auth, user, product, cart,
 │                              order, payment, notification, search, admin)
 ├── frontend/                ← Vite + React
-├── planning/                ← phased build plans
 ├── scripts/                 ← api-test.sh and helpers
 └── docs/                    ← architecture, API, operations, ADRs
 ```
@@ -94,6 +104,9 @@ The Makefile is the canonical command surface. Run `make help` for the full list
 | `make lint` / `make lint-auth`       | ESLint all or one service |
 | `make build` / `make build-auth`     | `tsc` build for all or one service |
 | `make api-test`                      | `scripts/api-test.sh` — full live walk-through against the gateway |
+| `node scripts/flow-test.mjs`         | Sell, buy, pay, ship and review through a running stack |
+| `make docker-build-all`              | Build all 12 images |
+| `make docker-up` / `docker-down`     | Run the full stack from images |
 | `make stop`                          | Kill all dev processes (keep infra) |
 | `make clean`                         | Stop everything (services + infra) |
 

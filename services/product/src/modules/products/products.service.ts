@@ -1,151 +1,185 @@
-import { productRepository } from '../../repositories';
-import { NotFoundError, ConflictError } from '../../utils/errors';
-import { logger } from '../../utils/logger';
-import type { CreateProductInput, UpdateProductInput, ProductQueryInput } from './products.validator';
-import type { ProductResponse, ProductListResponse } from './products.types';
+import { productRepository, stockRepository } from '../../repositories';
+import type { ProductRecord, ProductFilters, ProductSort } from '../../repositories/product.repository';
+import { NotFoundError, ConflictError } from '@ecommerce/common';
+import { logger } from '../../lib/logger';
+import { imageUrls, publishProduct, publishProductDeleted } from '../../lib/events';
+import { canManage, isAdmin, type Caller } from '../../utils/access';
+import { slugify, withSuffix } from '../../utils/slug';
+import type {
+  CreateProductInput,
+  DeductStockInput,
+  ProductQueryInput,
+  UpdateProductInput,
+} from './products.validator';
+import type { ProductPage, ProductResponse } from './products.types';
+
+/** Who is asking. `internal` marks a signed call made by another service itself. */
+export interface Viewer {
+  caller?: Caller;
+  internal?: boolean;
+}
+
+const numberOrNull = (value: unknown): number | null =>
+  value === null || value === undefined ? null : Number(value);
+
+const namedRef = (ref: { id: string; name: string; slug: string } | null) =>
+  ref ? { id: ref.id, name: ref.name, slug: ref.slug } : null;
 
 export class ProductsService {
-  async getProductById(id: string): Promise<ProductResponse> {
-    const product = await productRepository.findById(id);
-
-    if (!product) {
-      throw new NotFoundError('Product');
-    }
-
-    return this.formatProductResponse(product);
+  async getProductById(id: string, viewer: Viewer = {}): Promise<ProductResponse> {
+    return this.present(await productRepository.findById(id), viewer);
   }
 
-  async getProductBySlug(slug: string): Promise<ProductResponse> {
-    const product = await productRepository.findBySlug(slug);
-
-    if (!product) {
-      throw new NotFoundError('Product');
-    }
-
-    return this.formatProductResponse(product);
+  async getProductBySlug(slug: string, viewer: Viewer = {}): Promise<ProductResponse> {
+    return this.present(await productRepository.findBySlug(slug), viewer);
   }
 
-  async getProducts(query: ProductQueryInput): Promise<{ data: ProductListResponse[]; pagination: { page: number; limit: number; total: number; totalPages: number } }> {
-    const page = parseInt(query.page || '1', 10);
-    const limit = parseInt(query.limit || '20', 10);
+  async getProducts(query: ProductQueryInput, viewer: Viewer = {}): Promise<ProductPage> {
+    const { page, limit, sort, ...filters } = query;
+    return this.listPage({ ...filters, isActive: this.activeFilter(query, viewer) }, page, limit, sort, viewer);
+  }
 
-    const filters = {
-      categoryId: query.categoryId,
-      brandId: query.brandId,
-      isActive: query.isActive,
-      isFeatured: query.isFeatured,
-      search: query.search,
-      minPrice: query.minPrice,
-      maxPrice: query.maxPrice,
-    };
+  async getSellerProducts(caller: Caller, page: number, limit: number): Promise<ProductPage> {
+    return this.listPage({ sellerId: caller.userId }, page, limit, 'newest', { caller });
+  }
 
-    const result = await productRepository.findAll(filters, page, limit);
+  async getFeaturedProducts(limit: number): Promise<ProductResponse[]> {
+    const { products } = await productRepository.findAll({ isFeatured: true, isActive: true }, 1, limit);
+    return products.map((product) => this.format(product));
+  }
 
-    return {
-      data: result.products.map(this.formatProductListResponse),
-      pagination: {
-        page: result.page,
-        limit: result.limit,
-        total: result.total,
-        totalPages: Math.ceil(result.total / result.limit),
+  async createProduct(input: CreateProductInput, caller: Caller): Promise<ProductResponse> {
+    if (await productRepository.findBySku(input.sku)) {
+      throw new ConflictError('Product with this SKU already exists');
+    }
+    const { stock, isFeatured, ...fields } = input;
+    const product = await productRepository.create(
+      {
+        ...fields,
+        slug: await this.chooseSlug(input),
+        // Products created by an admin belong to the store.
+        sellerId: isAdmin(caller) ? null : caller.userId,
+        // Featuring is a storefront decision, so sellers cannot set it.
+        isFeatured: isAdmin(caller) ? isFeatured : undefined,
       },
-    };
+      stock
+    );
+
+    logger.info('Product created', { productId: product.id });
+    publishProduct('created', product);
+    return this.format(product, caller);
   }
 
-  async createProduct(input: CreateProductInput): Promise<ProductResponse> {
-    const existingBySku = await productRepository.findBySku(input.sku);
-    if (existingBySku) {
+  async updateProduct(id: string, input: UpdateProductInput, caller: Caller): Promise<ProductResponse> {
+    const existing = await this.requireManaged(id, caller);
+
+    if (input.sku && input.sku !== existing.sku && (await productRepository.findBySku(input.sku))) {
       throw new ConflictError('Product with this SKU already exists');
     }
 
-    const product = await productRepository.create({
-      sku: input.sku,
-      name: input.name,
-      slug: input.slug,
-      description: input.description,
-      categoryId: input.categoryId,
-      brandId: input.brandId,
-      basePrice: input.basePrice,
-      compareAtPrice: input.compareAtPrice,
-      costPerItem: input.costPerItem,
-      weight: input.weight,
-      requiresShipping: input.requiresShipping,
-      isTaxable: input.isTaxable,
-      taxRate: input.taxRate,
-      tags: input.tags,
-      images: input.images as any,
-      videoUrl: input.videoUrl,
-      metaTitle: input.metaTitle,
-      metaDescription: input.metaDescription,
-      isActive: input.isActive,
-      isFeatured: input.isFeatured,
-    });
+    const { stock, isFeatured, ...fields } = input;
+    const product = await productRepository.update(
+      id,
+      { ...fields, isFeatured: isAdmin(caller) ? isFeatured : undefined },
+      stock
+    );
 
-    logger.info('Product created', { productId: product.id, name: product.name });
-
-    return this.formatProductResponse(product);
+    logger.info('Product updated', { productId: id });
+    publishProduct('updated', product);
+    if (stock !== undefined) publishProduct('inventory_changed', product);
+    return this.format(product, caller);
   }
 
-  async updateProduct(id: string, input: UpdateProductInput): Promise<ProductResponse> {
-    const existing = await productRepository.findById(id);
-
-    if (!existing) {
-      throw new NotFoundError('Product');
-    }
-
-    if (input.sku && input.sku !== existing.sku) {
-      const existingBySku = await productRepository.findBySku(input.sku);
-      if (existingBySku) {
-        throw new ConflictError('Product with this SKU already exists');
-      }
-    }
-
-    const product = await productRepository.update(id, {
-      sku: input.sku,
-      name: input.name,
-      slug: input.slug,
-      description: input.description,
-      categoryId: input.categoryId,
-      brandId: input.brandId,
-      basePrice: input.basePrice,
-      compareAtPrice: input.compareAtPrice,
-      costPerItem: input.costPerItem,
-      weight: input.weight,
-      requiresShipping: input.requiresShipping,
-      isTaxable: input.isTaxable,
-      taxRate: input.taxRate,
-      tags: input.tags,
-      images: input.images as any,
-      videoUrl: input.videoUrl,
-      metaTitle: input.metaTitle,
-      metaDescription: input.metaDescription,
-      isActive: input.isActive,
-      isFeatured: input.isFeatured,
-    });
-
-    logger.info('Product updated', { productId: product.id, name: product.name });
-
-    return this.formatProductResponse(product);
-  }
-
-  async deleteProduct(id: string): Promise<void> {
-    const existing = await productRepository.findById(id);
-
-    if (!existing) {
-      throw new NotFoundError('Product');
-    }
-
+  async deleteProduct(id: string, caller: Caller): Promise<void> {
+    await this.requireManaged(id, caller);
     await productRepository.delete(id);
-
     logger.info('Product deleted', { productId: id });
+    publishProductDeleted(id);
   }
 
-  async getFeaturedProducts(limit: number = 10): Promise<ProductListResponse[]> {
-    const result = await productRepository.findAll({ isFeatured: true, isActive: true }, 1, limit);
-    return result.products.map(this.formatProductListResponse);
+  async deductStock({ orderId, items }: DeductStockInput): Promise<{ applied: boolean }> {
+    const { applied, productIds } = await stockRepository.deduct(orderId, items);
+    if (applied) await this.announceStock(productIds);
+    return { applied };
   }
 
-  private formatProductResponse(product: any): ProductResponse {
+  async restoreStock(orderId: string): Promise<{ applied: boolean }> {
+    const { applied, productIds } = await stockRepository.restore(orderId);
+    if (applied) await this.announceStock(productIds);
+    return { applied };
+  }
+
+  async updateRating(id: string, averageRating: number, reviewCount: number): Promise<void> {
+    if (!(await productRepository.updateRating(id, averageRating, reviewCount))) {
+      throw new NotFoundError('Product');
+    }
+  }
+
+  /** Loads a product the caller may change; anything else looks like it does not exist. */
+  async requireManaged(id: string, caller: Caller): Promise<ProductRecord> {
+    const product = await productRepository.findById(id);
+    if (!product || !canManage(product, caller)) throw new NotFoundError('Product');
+    return product;
+  }
+
+  /** The stock change is already committed, so a failure here must not fail the call. */
+  async announceStock(productIds: string[]): Promise<void> {
+    if (!productIds.length) return;
+    try {
+      for (const product of await productRepository.findManyByIds(productIds)) {
+        publishProduct('inventory_changed', product);
+      }
+    } catch (error) {
+      logger.error('Could not publish inventory change', { productIds, error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  private async chooseSlug({ slug, name }: CreateProductInput): Promise<string> {
+    if (slug) {
+      if (await productRepository.slugExists(slug)) {
+        throw new ConflictError('Product with this slug already exists');
+      }
+      return slug;
+    }
+    const generated = slugify(name);
+    return (await productRepository.slugExists(generated)) ? withSuffix(generated) : generated;
+  }
+
+  /**
+   * Shoppers only ever see active products. The storefront is the default view
+   * for admins too; they ask for more with isActive, and the admin service
+   * gets everything unless it filters.
+   */
+  private activeFilter({ isActive }: ProductQueryInput, { caller, internal }: Viewer): boolean | undefined {
+    if (!isAdmin(caller)) return true;
+    if (isActive === 'all') return undefined;
+    return isActive ?? (internal ? undefined : true);
+  }
+
+  private async listPage(
+    filters: ProductFilters,
+    page: number,
+    limit: number,
+    sort: ProductSort,
+    viewer: Viewer
+  ): Promise<ProductPage> {
+    const { products, total } = await productRepository.findAll(filters, page, limit, sort);
+    return {
+      products: products.map((product) => this.format(product, viewer.caller)),
+      pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+    };
+  }
+
+  private present(product: ProductRecord | null, { caller, internal }: Viewer): ProductResponse {
+    if (!product || !(product.isActive || internal || canManage(product, caller))) {
+      throw new NotFoundError('Product');
+    }
+    return this.format(product, caller);
+  }
+
+  private format(product: ProductRecord, caller?: Caller): ProductResponse {
+    const manages = canManage(product, caller);
+    const { inventories } = product;
     return {
       id: product.id,
       sku: product.sku,
@@ -154,70 +188,46 @@ export class ProductsService {
       description: product.description,
       categoryId: product.categoryId,
       brandId: product.brandId,
-      basePrice: product.basePrice.toString(),
-      compareAtPrice: product.compareAtPrice?.toString() ?? null,
-      costPerItem: product.costPerItem?.toString() ?? null,
-      weight: product.weight?.toString() ?? null,
+      sellerId: product.sellerId,
+      basePrice: Number(product.basePrice),
+      compareAtPrice: numberOrNull(product.compareAtPrice),
+      weight: numberOrNull(product.weight),
       requiresShipping: product.requiresShipping,
       isTaxable: product.isTaxable,
-      taxRate: product.taxRate?.toString() ?? null,
-      tags: product.tags,
-      images: product.images,
+      taxRate: numberOrNull(product.taxRate),
+      tags: Array.isArray(product.tags) ? product.tags : [],
+      images: imageUrls(product.images),
       videoUrl: product.videoUrl,
       metaTitle: product.metaTitle,
       metaDescription: product.metaDescription,
       totalSold: product.totalSold,
-      totalRevenue: product.totalRevenue.toString(),
-      averageRating: product.averageRating.toString(),
+      averageRating: Number(product.averageRating),
       reviewCount: product.reviewCount,
       isActive: product.isActive,
       isFeatured: product.isFeatured,
+      stock: inventories.length
+        ? Math.max(0, inventories.reduce((sum, row) => sum + row.quantity - row.reservedQuantity, 0))
+        : null,
       createdAt: product.createdAt,
       updatedAt: product.updatedAt,
-      category: product.category ? {
-        id: product.category.id,
-        name: product.category.name,
-        slug: product.category.slug,
-      } : null,
-      brand: product.brand ? {
-        id: product.brand.id,
-        name: product.brand.name,
-        slug: product.brand.slug,
-      } : null,
-    };
-  }
-
-  private formatProductListResponse(product: any): ProductListResponse {
-    return {
-      id: product.id,
-      sku: product.sku,
-      name: product.name,
-      slug: product.slug,
-      basePrice: product.basePrice.toString(),
-      compareAtPrice: product.compareAtPrice?.toString() ?? null,
-      isActive: product.isActive,
-      isFeatured: product.isFeatured,
-      tags: product.tags,
-      images: product.images,
-      totalSold: product.totalSold,
-      averageRating: product.averageRating.toString(),
-      reviewCount: product.reviewCount,
-      category: product.category ? {
-        id: product.category.id,
-        name: product.category.name,
-        slug: product.category.slug,
-      } : null,
-      brand: product.brand ? {
-        id: product.brand.id,
-        name: product.brand.name,
-        slug: product.brand.slug,
-      } : null,
-      variants: product.variants?.map((v: any) => ({
-        id: v.id,
-        name: v.name,
-        price: v.price.toString(),
-        sku: v.sku,
-      })) || [],
+      category: namedRef(product.category),
+      brand: namedRef(product.brand),
+      variants: product.variants
+        .filter((variant) => variant.isActive || manages)
+        .map((variant) => ({
+          id: variant.id,
+          sku: variant.sku,
+          name: variant.name,
+          price: Number(variant.price),
+          options: variant.options,
+          isActive: variant.isActive,
+        })),
+      ...(manages
+        ? {
+            costPerItem: numberOrNull(product.costPerItem),
+            totalRevenue: Number(product.totalRevenue),
+          }
+        : {}),
     };
   }
 }

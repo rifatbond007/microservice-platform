@@ -1,8 +1,8 @@
 import { Router } from 'express';
 import { notificationsController } from './notifications.controller';
 import { authenticate } from '../../middleware';
-import { validateParams } from '../../utils/validate';
-import { notificationIdSchema } from './notifications.validator';
+import { validateParams, validateQuery } from '../../utils/validate';
+import { notificationIdSchema, notificationQuerySchema } from './notifications.validator';
 
 const router = Router();
 
@@ -41,7 +41,7 @@ const router = Router();
  *       401:
  *         description: Unauthorized
  */
-router.get('/', authenticate, notificationsController.getNotifications);
+router.get('/', authenticate, validateQuery(notificationQuerySchema), notificationsController.getNotifications);
 
 /**
  * @swagger

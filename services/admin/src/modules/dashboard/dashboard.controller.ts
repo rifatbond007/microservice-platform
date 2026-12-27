@@ -1,36 +1,12 @@
-import { Response, NextFunction } from 'express';
-import { dashboardService } from './dashboard.service';
+import { callerOf } from '../../middleware';
+import { respond } from '../../utils/respond';
 import { validateQuery } from '../../utils/validate';
+import { dashboardService } from './dashboard.service';
 import { dashboardStatsSchema } from './dashboard.types';
-import type { AuthRequest } from '../../middleware';
 
-export class DashboardController {
-  async getStats(req: AuthRequest, res: Response, next: NextFunction) {
-    try {
-      const { period } = validateQuery(dashboardStatsSchema, req.query);
-      const stats = await dashboardService.getStats(period);
-      
-      res.json({
-        success: true,
-        data: stats,
-      });
-    } catch (error) {
-      next(error);
-    }
-  }
-
-  async getActivity(_req: AuthRequest, res: Response, next: NextFunction) {
-    try {
-      const result = await dashboardService.getActivity();
-
-      res.json({
-        success: true,
-        data: result.logs,
-      });
-    } catch (error) {
-      next(error);
-    }
-  }
-}
-
-export const dashboardController = new DashboardController();
+export const dashboardController = {
+  getStats: respond(async (req) =>
+    dashboardService.getStats(callerOf(req), validateQuery(dashboardStatsSchema, req.query).period)
+  ),
+  getActivity: respond(() => dashboardService.getActivity()),
+};

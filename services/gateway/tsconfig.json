@@ -22,7 +22,7 @@
     "baseUrl": ".",
     "paths": {
       "@prisma/gateway": [
-        "node_modules/.prisma/gateway"
+        "node_modules/@prisma/gateway"
       ]
     }
   },

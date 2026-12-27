@@ -10,19 +10,21 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { AlertCircle, ShoppingBag, Package, ChevronRight } from 'lucide-react';
 
 interface OrderItem {
-  product: { name: string; images: string[] };
+  name: string;
+  imageUrl?: string | null;
   quantity: number;
-  price: number;
 }
 
 interface Order {
   id: string;
+  orderNumber: string;
   status: string;
   total: number;
   createdAt: string;
   items: OrderItem[];
 }
 
+const PAGE_SIZE = 10;
 const STATUSES = ['all', 'pending', 'confirmed', 'processing', 'shipped', 'delivered', 'cancelled'] as const;
 
 const statusBadgeVariant: Record<string, 'warning' | 'default' | 'secondary' | 'success' | 'destructive'> = {
@@ -67,26 +69,25 @@ export function OrdersPage() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [activeStatus, setActiveStatus] = useState<string>('All');
+  const [activeStatus, setActiveStatus] = useState<string>('all');
+  const [offset, setOffset] = useState(0);
+  const [total, setTotal] = useState(0);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const r = await orderApi.getOrders();
-      setOrders(r.data.orders || []);
+      const r = await orderApi.getOrders({ limit: PAGE_SIZE, offset, status: activeStatus === 'all' ? undefined : activeStatus });
+      setOrders(r.data.orders);
+      setTotal(r.data.pagination.total);
     } catch {
       setError('Failed to load orders');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [offset, activeStatus]);
 
   useEffect(() => { load(); }, [load]);
-
-  const filtered = activeStatus === 'all'
-    ? orders
-    : orders.filter(o => o.status === activeStatus);
 
   if (loading) return <OrdersSkeleton />;
 
@@ -116,7 +117,7 @@ export function OrdersPage() {
             <Button
               variant={activeStatus === s ? 'default' : 'outline'}
               size="sm"
-              onClick={() => setActiveStatus(s)}
+              onClick={() => { setActiveStatus(s); setOffset(0); }}
               className="whitespace-nowrap rounded-full transition-all"
             >
               {s === 'all' ? 'All' : s.charAt(0).toUpperCase() + s.slice(1)}
@@ -125,7 +126,7 @@ export function OrdersPage() {
         ))}
       </div>
 
-      {filtered.length === 0 ? (
+      {orders.length === 0 ? (
         <EmptyState
           icon={activeStatus === 'all'
             ? <Package className="h-12 w-12" />
@@ -151,7 +152,7 @@ export function OrdersPage() {
             transition={{ duration: 0.2 }}
             className="space-y-4"
           >
-            {filtered.map((order, index) => {
+            {orders.map((order, index) => {
               const firstItem = order.items[0];
               return (
                 <motion.div
@@ -165,15 +166,15 @@ export function OrdersPage() {
                       <CardContent className="p-4">
                         <div className="flex items-center gap-4">
                           <div className="w-16 h-16 bg-muted rounded-xl flex-shrink-0 flex items-center justify-center overflow-hidden group-hover:scale-105 transition-transform duration-300">
-                            {firstItem?.product.images[0] ? (
-                              <img src={firstItem.product.images[0]} alt={firstItem.product.name} className="w-full h-full object-cover" />
+                            {firstItem?.imageUrl ? (
+                              <img src={firstItem.imageUrl} alt={firstItem.name} className="w-full h-full object-cover" />
                             ) : (
                               <Package className="h-6 w-6 text-muted-foreground" />
                             )}
                           </div>
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center justify-between mb-1">
-                              <p className="font-medium text-sm truncate">Order #{order.id.slice(0, 8)}</p>
+                              <p className="font-medium text-sm truncate">{order.orderNumber}</p>
                               <Badge variant={statusBadgeVariant[order.status] || 'secondary'} className="capitalize shrink-0 ml-2">
                                 {order.status}
                               </Badge>
@@ -198,6 +199,14 @@ export function OrdersPage() {
             })}
           </motion.div>
         </AnimatePresence>
+      )}
+
+      {total > PAGE_SIZE && (
+        <div className="flex items-center justify-center gap-4 mt-8">
+          <Button variant="outline" className="rounded-full" disabled={offset === 0} onClick={() => setOffset(offset - PAGE_SIZE)}>Previous</Button>
+          <span className="text-sm text-muted-foreground">{offset + 1}–{Math.min(offset + PAGE_SIZE, total)} of {total}</span>
+          <Button variant="outline" className="rounded-full" disabled={offset + PAGE_SIZE >= total} onClick={() => setOffset(offset + PAGE_SIZE)}>Next</Button>
+        </div>
       )}
     </motion.div>
   );

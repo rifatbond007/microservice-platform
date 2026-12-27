@@ -1,6 +1,6 @@
 generator client {
   provider = "prisma-client-js"
-  output   = "../node_modules/.prisma/order"
+  output   = "../node_modules/@prisma/order"
 }
 
 datasource db {
@@ -12,6 +12,9 @@ model Order {
   id                     String    @id @default(uuid())
   orderNumber            String    @unique @map("order_number")
   userId                 String    @map("user_id")
+  // Snapshots taken at checkout, so later profile edits do not rewrite history.
+  userEmail              String?   @map("user_email")
+  shippingAddress        Json?     @map("shipping_address")
   cartId                 String?   @map("cart_id")
   status                 String    @default("pending")
   fulfillmentStatus      String    @default("unfulfilled") @map("fulfillment_status")
@@ -40,8 +43,6 @@ model Order {
   refunds       Refund[]
   returns       Return[]
 
-  @@index([orderNumber])
-  @@index([userId])
   @@index([status])
   @@index([fulfillmentStatus])
   @@index([financialStatus])
@@ -56,8 +57,10 @@ model OrderItem {
   orderId        String   @map("order_id")
   productId      String   @map("product_id")
   variantId      String?  @map("variant_id")
+  sellerId       String?  @map("seller_id")
   sku            String
   name           String
+  imageUrl       String?  @map("image_url") @db.Text
   quantity       Int
   unitPrice      Decimal  @map("unit_price") @db.Decimal(12, 2)
   totalPrice     Decimal  @map("total_price") @db.Decimal(12, 2)
@@ -70,6 +73,7 @@ model OrderItem {
 
   @@index([orderId])
   @@index([productId])
+  @@index([sellerId])
   @@map("order_items")
 }
 
@@ -143,4 +147,13 @@ model Return {
   @@index([orderId])
   @@index([status])
   @@map("returns")
+}
+
+/// Held while one cart is being checked out, so a double submit cannot create
+/// two orders.
+model CheckoutLock {
+  cartId    String   @id @map("cart_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("checkout_locks")
 }

@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
   ArrowRight, Truck, ShieldCheck, Sparkles, ShoppingBag,
-  Star, Package, Users, Award, ChevronRight, Quote,
+  Star, ChevronRight,
 } from 'lucide-react';
 import { productApi, brandApi } from '@/lib/api';
 import { Card, CardContent } from '@/components/ui/card';
@@ -23,11 +23,11 @@ interface BrandResponse {
 interface Product {
   id: string;
   name: string;
-  basePrice: string;
-  compareAtPrice: string | null;
+  basePrice: number;
+  compareAtPrice: number | null;
   images: string[];
   slug: string;
-  averageRating: string;
+  averageRating: number;
   reviewCount: number;
   totalSold: number;
   isFeatured: boolean;
@@ -45,55 +45,18 @@ interface Category {
 }
 
 const features = [
-  { icon: Truck, title: 'Free Shipping', desc: 'On orders over $50' },
+  { icon: Truck, title: 'Free Shipping', desc: 'On standard delivery' },
   { icon: ShieldCheck, title: 'Secure Payment', desc: '100% secure checkout' },
   { icon: Sparkles, title: 'Premium Quality', desc: 'Curated products' },
   { icon: ShoppingBag, title: 'Easy Returns', desc: '30-day return policy' },
-];
-
-const demoProducts: Product[] = [
-  { id: 'demo-1', name: 'Classic Leather Backpack', basePrice: '89.00', compareAtPrice: '129.00', images: ['/demo/backpack.svg'], slug: 'classic-leather-backpack', averageRating: '4.8', reviewCount: 124, totalSold: 320, isFeatured: true, category: { id: 'c1', name: 'Bags', slug: 'bags' }, brand: { id: 'b1', name: 'Heritage Co.', slug: 'heritage-co' } },
-  { id: 'demo-2', name: 'Minimalist Watch', basePrice: '245.00', compareAtPrice: null, images: ['/demo/watch.svg'], slug: 'minimalist-watch', averageRating: '4.6', reviewCount: 89, totalSold: 180, isFeatured: true, category: { id: 'c2', name: 'Accessories', slug: 'accessories' }, brand: { id: 'b2', name: 'Nordic', slug: 'nordic' } },
-  { id: 'demo-3', name: 'Wool Blend Sweater', basePrice: '120.00', compareAtPrice: '160.00', images: ['/demo/sweater.svg'], slug: 'wool-blend-sweater', averageRating: '4.7', reviewCount: 56, totalSold: 95, isFeatured: true, category: { id: 'c3', name: 'Clothing', slug: 'clothing' }, brand: { id: 'b1', name: 'Heritage Co.', slug: 'heritage-co' } },
-  { id: 'demo-4', name: 'Ceramic Pour-Over Set', basePrice: '55.00', compareAtPrice: null, images: ['/demo/pourover.svg'], slug: 'ceramic-pour-over-set', averageRating: '4.9', reviewCount: 203, totalSold: 510, isFeatured: true, category: { id: 'c4', name: 'Home', slug: 'home' }, brand: { id: 'b3', name: 'Artisan', slug: 'artisan' } },
-  { id: 'demo-5', name: 'Canvas Sneakers', basePrice: '75.00', compareAtPrice: '95.00', images: ['/demo/sneakers.svg'], slug: 'canvas-sneakers', averageRating: '4.5', reviewCount: 178, totalSold: 420, isFeatured: false, category: { id: 'c3', name: 'Clothing', slug: 'clothing' }, brand: { id: 'b2', name: 'Nordic', slug: 'nordic' } },
-  { id: 'demo-6', name: 'Brass Desk Lamp', basePrice: '95.00', compareAtPrice: null, images: ['/demo/lamp.svg'], slug: 'brass-desk-lamp', averageRating: '4.4', reviewCount: 42, totalSold: 130, isFeatured: false, category: { id: 'c4', name: 'Home', slug: 'home' }, brand: { id: 'b3', name: 'Artisan', slug: 'artisan' } },
-  { id: 'demo-7', name: 'Leather Journal', basePrice: '34.00', compareAtPrice: null, images: ['/demo/journal.svg'], slug: 'leather-journal', averageRating: '4.3', reviewCount: 67, totalSold: 280, isFeatured: false, category: { id: 'c5', name: 'Stationery', slug: 'stationery' }, brand: { id: 'b1', name: 'Heritage Co.', slug: 'heritage-co' } },
-  { id: 'demo-8', name: 'Wireless Headphones', basePrice: '199.00', compareAtPrice: '249.00', images: ['/demo/headphones.svg'], slug: 'wireless-headphones', averageRating: '4.7', reviewCount: 312, totalSold: 890, isFeatured: false, category: { id: 'c6', name: 'Electronics', slug: 'electronics' }, brand: { id: 'b4', name: 'Pulse', slug: 'pulse' } },
-];
-
-const demoCategories: Category[] = [
-  { id: 'dc1', name: 'Bags', slug: 'bags', description: null, children: [], productCount: 24 },
-  { id: 'dc2', name: 'Accessories', slug: 'accessories', description: null, children: [], productCount: 56 },
-  { id: 'dc3', name: 'Clothing', slug: 'clothing', description: null, children: [], productCount: 89 },
-  { id: 'dc4', name: 'Home', slug: 'home', description: null, children: [], productCount: 42 },
-];
-
-const demoBrands: BrandResponse[] = [
-  { id: 'db1', name: 'Heritage Co.', slug: 'heritage-co', description: 'Timeless craftsmanship since 1985', logoUrl: null, isActive: true },
-  { id: 'db2', name: 'Nordic', slug: 'nordic', description: 'Scandinavian minimalism', logoUrl: null, isActive: true },
-  { id: 'db3', name: 'Artisan', slug: 'artisan', description: 'Handmade with care', logoUrl: null, isActive: true },
-  { id: 'db4', name: 'Pulse', slug: 'pulse', description: 'Modern tech for everyday life', logoUrl: null, isActive: true },
-];
-
-const stats = [
-  { icon: Package, value: '10K+', label: 'Products' },
-  { icon: Users, value: '50K+', label: 'Happy Customers' },
-  { icon: Star, value: '4.8', label: 'Average Rating' },
-  { icon: Award, value: '100%', label: 'Satisfaction' },
-];
-
-const instaImages = [
-  '/demo/insta-1.svg', '/demo/insta-2.svg', '/demo/insta-3.svg', '/demo/insta-4.svg',
-  '/demo/insta-5.svg', '/demo/insta-6.svg', '/demo/insta-7.svg', '/demo/insta-8.svg',
 ];
 
 function ProductCard({ product }: { product: Product }) {
   const navigate = useNavigate();
 
   const images: string[] = Array.isArray(product.images) ? product.images : [];
-  const priceNum = parseFloat(product.basePrice);
-  const compareNum = product.compareAtPrice ? parseFloat(product.compareAtPrice) : null;
+  const priceNum = product.basePrice;
+  const compareNum = product.compareAtPrice;
   const discount = compareNum ? Math.round((1 - priceNum / compareNum) * 100) : 0;
 
   return (
@@ -102,6 +65,7 @@ function ProductCard({ product }: { product: Product }) {
         <div className="aspect-square bg-muted overflow-hidden relative">
           {images[0] ? (
             <img
+              loading="lazy"
               src={images[0]}
               alt={product.name}
               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
@@ -142,7 +106,7 @@ function ProductCard({ product }: { product: Product }) {
           <div className="mt-1 flex items-center gap-1">
             <Star className="h-3 w-3 fill-foreground text-foreground" />
             <span className="text-xs text-muted-foreground">
-              {parseFloat(product.averageRating).toFixed(1)} ({product.reviewCount})
+              {product.averageRating.toFixed(1)} ({product.reviewCount})
             </span>
           </div>
         )}
@@ -159,38 +123,29 @@ function ProductCard({ product }: { product: Product }) {
   );
 }
 
+const TABS = { popular: 'Trending', rating: 'Most loved', newest: 'Just in' };
+type TabKey = keyof typeof TABS;
+
 export function HomePage() {
   const navigate = useNavigate();
   const [featured, setFeatured] = useState<Product[]>([]);
-  const [newArrivals, setNewArrivals] = useState<Product[]>([]);
+  const [tabs, setTabs] = useState<Record<TabKey, Product[]>>({ popular: [], rating: [], newest: [] });
   const [categories, setCategories] = useState<Category[]>([]);
   const [brands, setBrands] = useState<BrandResponse[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    Promise.all([
-      productApi.getFeatured().catch(() => ({ data: [] as Product[] })),
-      productApi.getProducts({ limit: 4 }).catch(() => ({ data: [] as Product[] })),
-      productApi.getCategoryTree().catch(() => ({ data: [] as Category[] })),
-      brandApi.getBrands({ limit: 8 }).catch(() => ({ data: [] as BrandResponse[] })),
-    ])
-      .then(([featuredRes, newRes, catRes, brandRes]) => {
-        const featuredData = (featuredRes.data as unknown) as Product[] | undefined;
-        const newData = (newRes.data as unknown) as Product[] | undefined;
-        const catData = (catRes.data as unknown) as Category[] | undefined;
-        const brandData = (brandRes.data as unknown) as BrandResponse[] | undefined;
-        setFeatured(featuredData?.length ? featuredData : demoProducts.filter(p => p.isFeatured));
-        setNewArrivals(newData?.length ? newData : demoProducts.filter(p => !p.isFeatured));
-        setCategories(catData?.length ? catData : demoCategories);
-        setBrands(brandData?.length ? brandData : demoBrands);
-      })
-      .catch(() => {
-        setFeatured(demoProducts.filter(p => p.isFeatured));
-        setNewArrivals(demoProducts.filter(p => !p.isFeatured));
-        setCategories(demoCategories);
-        setBrands(demoBrands);
-      })
-      .finally(() => setLoading(false));
+    // Each section loads on its own: one failing request only hides that section.
+    const products = (sort: TabKey) =>
+      productApi.getProducts({ limit: 4, sort }).then((r) => setTabs((t) => ({ ...t, [sort]: r.data.products })));
+    Promise.allSettled([
+      productApi.getFeatured({ limit: 8 }).then((r) => setFeatured(r.data.products ?? r.data)),
+      productApi.getCategories().then((r) => setCategories(r.data)),
+      brandApi.getBrands({ limit: 8 }).then((r) => setBrands(r.data.brands ?? r.data)),
+      products('popular'),
+      products('rating'),
+      products('newest'),
+    ]).finally(() => setLoading(false));
   }, []);
 
   return (
@@ -214,7 +169,7 @@ export function HomePage() {
               </h1>
               <p className="mt-6 text-lg md:text-xl text-muted-foreground leading-relaxed max-w-xl">
                 Shop the latest trends with confidence. Premium products, curated
-                just for you. Free shipping on all orders over $50.
+                just for you. Free standard shipping on every order.
               </p>
               <div className="mt-10 flex flex-wrap gap-3">
                 <Button size="lg" onClick={() => navigate('/products')}>
@@ -261,11 +216,11 @@ export function HomePage() {
       </section>
 
       {/* ── MARQUEE BRAND STRIP ── */}
-      <section className="border-y border-border bg-muted/30 overflow-hidden">
+      {brands.length > 0 && <section className="border-y border-border bg-muted/30 overflow-hidden">
         <div className="flex animate-marquee whitespace-nowrap py-8">
           {[...Array(2)].map((_, k) => (
             <div key={k} className="flex items-center gap-12 px-6 shrink-0">
-              {demoBrands.concat(demoBrands).map((b, i) => (
+              {brands.concat(brands).map((b, i) => (
                 <span
                   key={`${k}-${i}`}
                   className="text-2xl md:text-3xl font-bold tracking-widest uppercase text-muted-foreground"
@@ -276,7 +231,7 @@ export function HomePage() {
             </div>
           ))}
         </div>
-      </section>
+      </section>}
 
       {/* ── FEATURES ── */}
       <section className="border-b border-border">
@@ -294,7 +249,7 @@ export function HomePage() {
       </section>
 
       {/* ── CATEGORIES (4 large tiles) ── */}
-      <section>
+      {(loading || categories.length > 0) && <section>
         <div className="mx-auto max-w-7xl px-4 py-20">
           <div className="flex items-end justify-between mb-10">
             <div>
@@ -343,10 +298,10 @@ export function HomePage() {
             })}
           </div>
         </div>
-      </section>
+      </section>}
 
       {/* ── FEATURED PRODUCTS — carousel ── */}
-      <section className="border-y border-border bg-muted/30">
+      {featured.length > 0 && <section className="border-y border-border bg-muted/30">
         <div className="mx-auto max-w-7xl px-4 py-20">
           <div className="flex items-end justify-between mb-10">
             <div>
@@ -364,7 +319,7 @@ export function HomePage() {
 
           <div className="overflow-x-auto -mx-4 px-4">
             <div className="flex gap-4 snap-x snap-mandatory pb-4">
-              {(loading ? demoProducts : featured).slice(0, 8).map((product) => (
+              {featured.slice(0, 8).map((product) => (
                 <div
                   key={product.id}
                   className="min-w-[280px] max-w-[280px] snap-start"
@@ -375,120 +330,35 @@ export function HomePage() {
             </div>
           </div>
         </div>
-      </section>
+      </section>}
 
       {/* ── TRENDING / MOST LOVED tabs ── */}
-      <section>
-        <div className="mx-auto max-w-7xl px-4 py-20">
-          <div className="flex items-end justify-between mb-10">
-            <div>
-              <p className="text-xs font-bold uppercase tracking-[0.2em] text-muted-foreground">
-                Shop What&apos;s Hot
-              </p>
-              <h2 className="mt-2 text-3xl md:text-5xl font-bold text-foreground tracking-tight">
-                Trending now
-              </h2>
-            </div>
-            <Tabs defaultValue="trending" className="w-auto">
+      {tabs.newest.length > 0 && (
+        <section>
+          <Tabs defaultValue="popular" className="mx-auto max-w-7xl px-4 py-20">
+            <div className="flex flex-wrap items-end justify-between gap-4 mb-10">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-[0.2em] text-muted-foreground">
+                  Shop What&apos;s Hot
+                </p>
+                <h2 className="mt-2 text-3xl md:text-5xl font-bold text-foreground tracking-tight">
+                  Trending now
+                </h2>
+              </div>
               <TabsList>
-                <TabsTrigger value="trending">Trending</TabsTrigger>
-                <TabsTrigger value="loved">Most loved</TabsTrigger>
-                <TabsTrigger value="new">Just in</TabsTrigger>
+                {Object.entries(TABS).map(([key, label]) => <TabsTrigger key={key} value={key}>{label}</TabsTrigger>)}
               </TabsList>
-              <TabsContent value="trending" />
-              <TabsContent value="loved" />
-              <TabsContent value="new" />
-            </Tabs>
-          </div>
-
-          <Tabs defaultValue="trending" className="w-full">
-            <TabsContent value="trending" className="mt-0">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                {(loading ? demoProducts : featured).slice(0, 4).map((p) => (
-                  <ProductCard key={p.id} product={p} />
-                ))}
-              </div>
-            </TabsContent>
-            <TabsContent value="loved" className="mt-0">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                {demoProducts.slice(0, 4).map((p) => (
-                  <ProductCard key={p.id} product={p} />
-                ))}
-              </div>
-            </TabsContent>
-            <TabsContent value="new" className="mt-0">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                {newArrivals.slice(0, 4).map((p) => (
-                  <ProductCard key={p.id} product={p} />
-                ))}
-              </div>
-            </TabsContent>
-          </Tabs>
-        </div>
-      </section>
-
-      {/* ── DARK INVERTED BAND: Quote + Newsletter + Instagram ── */}
-      <section className="bg-foreground text-background">
-        <div className="mx-auto max-w-7xl px-4 py-20">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 items-center mb-16">
-            <div>
-              <Quote className="h-10 w-10 text-background/60 mb-4" />
-              <p className="text-2xl md:text-3xl lg:text-4xl font-bold leading-tight tracking-tight">
-                &ldquo;The quality and curation here is unmatched. Every order feels
-                like opening a gift I chose for myself.&rdquo;
-              </p>
-              <p className="mt-6 text-sm uppercase tracking-widest text-background/60">
-                — Maya R. · Verified buyer
-              </p>
             </div>
-            <div className="bg-background text-foreground p-8">
-              <p className="text-xs font-bold uppercase tracking-widest text-muted-foreground">
-                Newsletter
-              </p>
-              <h3 className="mt-2 text-2xl font-bold">Get 10% off</h3>
-              <p className="mt-2 text-sm text-muted-foreground">
-                Your first order, plus early access to new drops and curated edits.
-              </p>
-              <div className="mt-6 flex gap-2">
-                <input
-                  type="email"
-                  placeholder="your@email.com"
-                  className="flex-1 h-11 px-3 bg-background border border-input text-sm outline-none focus:border-foreground transition-colors"
-                />
-                <Button>Subscribe</Button>
-              </div>
-            </div>
-          </div>
-          <div className="grid grid-cols-4 md:grid-cols-8 gap-2">
-            {instaImages.map((src, i) => (
-              <a
-                key={i}
-                href="#"
-                className="aspect-square bg-background/10 overflow-hidden block hover:opacity-80 transition-opacity"
-              >
-                <img src={src} alt="" className="w-full h-full object-cover" />
-              </a>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* ── STATS BAR ── */}
-      <section className="bg-foreground text-background border-t border-background/10">
-        <div className="mx-auto max-w-7xl px-4 py-12">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-8">
-            {stats.map((s) => (
-              <div key={s.label} className="flex items-center gap-4">
-                <s.icon className="h-8 w-8 text-background/80" />
-                <div>
-                  <p className="text-3xl md:text-4xl font-bold">{s.value}</p>
-                  <p className="text-xs text-background/60 uppercase tracking-widest mt-1">{s.label}</p>
+            {(Object.keys(TABS) as TabKey[]).map((key) => (
+              <TabsContent key={key} value={key} className="mt-0">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  {tabs[key].map((p) => <ProductCard key={p.id} product={p} />)}
                 </div>
-              </div>
+              </TabsContent>
             ))}
-          </div>
-        </div>
-      </section>
+          </Tabs>
+        </section>
+      )}
 
       {/* ── BRANDS GRID ── */}
       {!loading && brands.length > 0 && (
@@ -534,7 +404,7 @@ export function HomePage() {
             Ready to start shopping?
           </h2>
           <p className="mt-4 text-base text-muted-foreground max-w-md mx-auto">
-            Join thousands of happy customers. Get access to exclusive deals and new arrivals.
+            Create an account to save favourites, track orders and check out faster.
           </p>
           <div className="mt-10 flex flex-wrap justify-center gap-3">
             <Button size="lg" onClick={() => navigate('/register')}>

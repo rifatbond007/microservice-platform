@@ -1,6 +1,6 @@
 import nodemailer from 'nodemailer';
 import { config } from '../config';
-import { logger } from './logger';
+import { logger } from '../lib/logger';
 
 const transporter = nodemailer.createTransport({
   host: config.email.host,
@@ -12,6 +12,12 @@ const transporter = nodemailer.createTransport({
   },
 });
 
+// FRONTEND_URL may list several CORS origins; links use the first.
+const frontendUrl = () => config.app.frontendUrl.split(',')[0].trim().replace(/\/+$/, '');
+
+const escapeHtml = (text: string) =>
+  text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+
 export interface SendVerificationEmailParams {
   email: string;
   username: string;
@@ -19,7 +25,7 @@ export interface SendVerificationEmailParams {
 }
 
 export async function sendVerificationEmail({ email, username, token }: SendVerificationEmailParams): Promise<void> {
-  const verifyUrl = `${config.app.url}/verify-email?token=${token}`;
+  const verifyUrl = `${frontendUrl()}/verify-email?token=${encodeURIComponent(token)}`;
 
   const htmlContent = `
     <!DOCTYPE html>
@@ -42,7 +48,7 @@ export async function sendVerificationEmail({ email, username, token }: SendVeri
     </head>
     <body>
       <div class="container">
-        <h2>Welcome, ${username}!</h2>
+        <h2>Welcome, ${escapeHtml(username)}!</h2>
         <p>Thank you for registering. Please verify your email address by clicking the button below:</p>
         <p>
           <a href="${verifyUrl}" class="button">Verify Email</a>
@@ -74,7 +80,7 @@ export async function sendVerificationEmail({ email, username, token }: SendVeri
 }
 
 export async function sendPasswordResetEmail(email: string, token: string): Promise<void> {
-  const resetUrl = `${config.app.url}/reset-password?token=${token}`;
+  const resetUrl = `${frontendUrl()}/reset-password?token=${encodeURIComponent(token)}`;
 
   const htmlContent = `
     <!DOCTYPE html>

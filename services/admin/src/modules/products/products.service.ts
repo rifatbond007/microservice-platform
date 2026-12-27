@@ -1,116 +1,48 @@
-import axios from 'axios';
 import { config } from '../../config';
-import { NotFoundError } from '../../utils/errors';
-import { dashboardService } from '../dashboard/dashboard.service';
-import type { UpdateProductInput, ProductQueryInput } from './products.types';
+import { callService } from '../../lib/service-client';
+import type { Caller } from '../../middleware';
+import type { ProductQueryInput, UpdateProductInput } from './products.types';
 
-/**
- * Admin → source-service inter-service calls.
- *
- * See users.service.ts for the rationale behind the
- * `x-internal-admin-call` header pattern.
- */
-const INTERNAL_HEADER = { 'x-internal-admin-call': 'true' };
+export type ProductFlag = 'isActive' | 'isFeatured';
 
-async function callGateway<T>(method: 'get' | 'post' | 'put' | 'delete', path: string, opts: {
-  params?: Record<string, unknown>;
-  data?: unknown;
-  adminToken?: string;
-} = {}): Promise<T> {
-  const headers: Record<string, string> = { ...INTERNAL_HEADER };
-  if (opts.adminToken) headers.Authorization = `Bearer ${opts.adminToken}`;
-  const response = await axios.request({
+const productCall = <T = unknown>(
+  caller: Caller,
+  method: string,
+  path = '',
+  extra: { query?: ProductQueryInput; body?: unknown; internal?: boolean } = {}
+) =>
+  callService<T>({
+    baseURL: config.productService.url,
     method,
-    url: `${config.gateway.url}${path}`,
-    params: opts.params,
-    data: opts.data,
-    headers,
-    timeout: 10000,
+    path: `/api/v1/products${path}`,
+    ...extra,
+    ...caller,
   });
-  return response.data as T;
-}
 
+/** The catalogue belongs to the product service; this only forwards. */
 export class ProductsService {
-  async findAll(query: ProductQueryInput, adminId: string, ipAddress?: string, adminToken?: string) {
-    const params = {
-      page: query.page,
-      limit: query.limit,
-      ...(query.search && { search: query.search }),
-      ...(query.category && { category: query.category }),
-      ...(query.isActive !== undefined && { isActive: query.isActive }),
-      ...(query.isFeatured !== undefined && { isFeatured: query.isFeatured }),
-    };
-
-    const data = await callGateway<unknown>('get', '/api/v1/admin/products', { params, adminToken });
-
-    await dashboardService.logAction({
-      action: 'VIEW_PRODUCTS',
-      entityType: 'products',
-      userId: adminId,
-      details: { query },
-      ipAddress,
-    });
-
-    return data;
+  findAll(caller: Caller, query: ProductQueryInput) {
+    // Marked internal so inactive products are listed too.
+    return productCall(caller, 'GET', '', { query, internal: true });
   }
 
-  async findById(productId: string, adminId: string, ipAddress?: string, adminToken?: string) {
-    const data: any = await callGateway<unknown>('get', `/api/v1/admin/products/${productId}`, { adminToken });
-
-    if (!data?.data) {
-      throw new NotFoundError('Product');
-    }
-
-    await dashboardService.logAction({
-      action: 'VIEW_PRODUCT',
-      entityType: 'product',
-      entityId: productId,
-      userId: adminId,
-      ipAddress,
-    });
-
-    return data;
+  findById(caller: Caller, id: string) {
+    return productCall(caller, 'GET', `/${id}`);
   }
 
-  async update(productId: string, input: UpdateProductInput, adminId: string, ipAddress?: string, adminToken?: string) {
-    const data = await callGateway<unknown>('put', `/api/v1/admin/products/${productId}`, { data: input, adminToken });
-
-    await dashboardService.logAction({
-      action: 'UPDATE_PRODUCT',
-      entityType: 'product',
-      entityId: productId,
-      userId: adminId,
-      details: { changes: input },
-      ipAddress,
-    });
-
-    return data;
+  update(caller: Caller, id: string, body: UpdateProductInput) {
+    return productCall(caller, 'PUT', `/${id}`, { body });
   }
 
-  async delete(productId: string, adminId: string, ipAddress?: string, adminToken?: string) {
-    await callGateway<unknown>('delete', `/api/v1/admin/products/${productId}`, { adminToken });
-
-    await dashboardService.logAction({
-      action: 'DELETE_PRODUCT',
-      entityType: 'product',
-      entityId: productId,
-      userId: adminId,
-      ipAddress,
-    });
-
-    return { success: true, message: 'Product deleted successfully' };
+  delete(caller: Caller, id: string) {
+    return productCall(caller, 'DELETE', `/${id}`);
   }
 
-  async toggleActive(productId: string, adminId: string, ipAddress?: string, adminToken?: string) {
-    const product: any = await this.findById(productId, adminId, ipAddress, adminToken);
-    const isActive = !product?.data?.isActive;
-    return this.update(productId, { isActive }, adminId, ipAddress, adminToken);
-  }
-
-  async toggleFeatured(productId: string, adminId: string, ipAddress?: string, adminToken?: string) {
-    const product: any = await this.findById(productId, adminId, ipAddress, adminToken);
-    const isFeatured = !product?.data?.isFeatured;
-    return this.update(productId, { isFeatured }, adminId, ipAddress, adminToken);
+  /** Sets the flag to `value`, or flips it when no value is given. */
+  async setFlag(caller: Caller, id: string, flag: ProductFlag, value?: boolean) {
+    const next =
+      value ?? !(await productCall<Record<ProductFlag, boolean>>(caller, 'GET', `/${id}`))[flag];
+    return { product: await this.update(caller, id, { [flag]: next }), value: next };
   }
 }
 

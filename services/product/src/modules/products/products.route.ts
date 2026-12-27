@@ -1,8 +1,14 @@
 import { Router } from 'express';
 import { productsController } from './products.controller';
 import { authenticate, requireAdminOrSeller, optionalAuth } from '../../middleware';
-import { validate } from '../../utils/validate';
-import { createProductSchema, updateProductSchema, productQuerySchema } from './products.validator';
+import { validate, validateId } from '../../utils/validate';
+import {
+  createProductSchema,
+  featuredQuerySchema,
+  productQuerySchema,
+  sellerProductQuerySchema,
+  updateProductSchema,
+} from './products.validator';
 
 const router = Router();
 
@@ -19,13 +25,16 @@ const router = Router();
  *         schema: { type: integer, default: 1 }
  *       - in: query
  *         name: limit
- *         schema: { type: integer, default: 10 }
+ *         schema: { type: integer, default: 20, maximum: 100 }
  *       - in: query
- *         name: category
+ *         name: search
  *         schema: { type: string }
  *       - in: query
- *         name: brand
- *         schema: { type: string }
+ *         name: categoryId
+ *         schema: { type: string, format: uuid }
+ *       - in: query
+ *         name: brandId
+ *         schema: { type: string, format: uuid }
  *       - in: query
  *         name: minPrice
  *         schema: { type: number }
@@ -33,8 +42,17 @@ const router = Router();
  *         name: maxPrice
  *         schema: { type: number }
  *       - in: query
+ *         name: isFeatured
+ *         schema: { type: boolean }
+ *       - in: query
+ *         name: onSale
+ *         schema: { type: boolean }
+ *       - in: query
  *         name: sort
- *         schema: { type: string }
+ *         schema: { type: string, enum: [newest, price_asc, price_desc, popular, rating] }
+ *       - in: query
+ *         name: isActive
+ *         schema: { type: string, enum: ["true", "false", all], description: Admins only }
  *     responses:
  *       200:
  *         description: List of products
@@ -52,7 +70,20 @@ router.get('/', optionalAuth, validate(productQuerySchema), productsController.g
  *       200:
  *         description: Featured products
  */
-router.get('/featured', optionalAuth, productsController.getFeaturedProducts);
+router.get('/featured', validate(featuredQuerySchema), productsController.getFeaturedProducts);
+
+/**
+ * @swagger
+ * /products/seller/mine:
+ *   get:
+ *     tags: [Products]
+ *     summary: List the caller's own products, inactive ones included
+ *     security: [{ bearerAuth: [] }]
+ *     responses:
+ *       200:
+ *         description: List of products
+ */
+router.get('/seller/mine', authenticate, validate(sellerProductQuerySchema), productsController.getSellerProducts);
 
 /**
  * @swagger
@@ -92,7 +123,7 @@ router.get('/slug/:slug', optionalAuth, productsController.getProductBySlug);
  *       404:
  *         description: Product not found
  */
-router.get('/:id', optionalAuth, productsController.getProductById);
+router.get('/:id', validateId(), optionalAuth, productsController.getProductById);
 
 /**
  * @swagger
@@ -107,15 +138,16 @@ router.get('/:id', optionalAuth, productsController.getProductById);
  *         application/json:
  *           schema:
  *             type: object
- *             required: [name, description, price, categoryId]
+ *             required: [sku, name, basePrice, categoryId]
  *             properties:
  *               name: { type: string }
  *               description: { type: string }
- *               price: { type: number }
+ *               basePrice: { type: number }
+ *               compareAtPrice: { type: number }
+ *               stock: { type: integer, minimum: 0 }
  *               categoryId: { type: string }
  *               brandId: { type: string }
  *               images: { type: array, items: { type: string } }
- *               variants: { type: array }
  *     responses:
  *       201:
  *         description: Product created
@@ -147,11 +179,12 @@ router.post('/', authenticate, requireAdminOrSeller, validate(createProductSchem
  *             properties:
  *               name: { type: string }
  *               description: { type: string }
- *               price: { type: number }
+ *               basePrice: { type: number }
+ *               compareAtPrice: { type: number }
+ *               stock: { type: integer, minimum: 0 }
  *               categoryId: { type: string }
  *               brandId: { type: string }
  *               images: { type: array, items: { type: string } }
- *               variants: { type: array }
  *     responses:
  *       200:
  *         description: Product updated
@@ -184,6 +217,6 @@ router.put('/:id', authenticate, requireAdminOrSeller, validate(updateProductSch
  *       404:
  *         description: Product not found
  */
-router.delete('/:id', authenticate, requireAdminOrSeller, productsController.deleteProduct);
+router.delete('/:id', authenticate, requireAdminOrSeller, validateId(), productsController.deleteProduct);
 
 export default router;

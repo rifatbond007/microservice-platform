@@ -44,11 +44,8 @@ export class WarehouseRepository {
     });
   }
 
-  async findDefault() {
-    return prisma.warehouse.findFirst({
-      where: { isActive: true },
-      orderBy: { createdAt: 'asc' },
-    });
+  async hasInventory(id: string) {
+    return (await prisma.inventory.count({ where: { warehouseId: id } })) > 0;
   }
 
   async create(data: CreateWarehouseData) {

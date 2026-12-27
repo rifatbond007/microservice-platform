@@ -1,12 +1,16 @@
 import { createApp } from './app';
 import { config } from './config';
-import { logger } from './utils/logger';
+import { logger } from './lib/logger';
+import { eventBus } from './lib/events';
 import { prisma } from './repositories';
 
 const startServer = async () => {
   try {
     await prisma.$connect();
     logger.info('Database connected successfully');
+
+    // Best effort: the bus keeps retrying in the background.
+    void eventBus.connect();
 
     const app = createApp();
 
@@ -20,6 +24,7 @@ const startServer = async () => {
 
       server.close(async () => {
         logger.info('HTTP server closed');
+        await eventBus.close();
         await prisma.$disconnect();
         logger.info('Database connection closed');
         process.exit(0);

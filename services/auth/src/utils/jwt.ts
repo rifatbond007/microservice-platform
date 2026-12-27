@@ -1,6 +1,7 @@
+import { randomUUID } from 'crypto';
 import jwt, { SignOptions } from 'jsonwebtoken';
 import { config } from '../config';
-import { TokenExpiredError, InvalidTokenError } from './errors';
+import { TokenExpiredError, InvalidTokenError } from '@ecommerce/common';
 
 export interface JwtPayload {
   userId: string;
@@ -19,6 +20,8 @@ export const generateAccessToken = (payload: Omit<JwtPayload, 'iat' | 'exp'>): s
 export const generateRefreshToken = (payload: Omit<JwtPayload, 'iat' | 'exp'>): string => {
   return jwt.sign(payload, config.jwt.refreshSecret, {
     expiresIn: config.jwt.refreshExpiresIn,
+    // Without a unique id, two tokens issued in the same second are identical.
+    jwtid: randomUUID(),
   } as SignOptions);
 };
 

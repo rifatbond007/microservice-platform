@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { reviewsController } from './reviews.controller';
 import { authenticate, optionalAuth } from '../../middleware';
 import { validate, validateParams, validateQuery } from '../../utils/validate';
-import { createReviewSchema, updateReviewSchema, reviewIdSchema, productReviewsSchema } from './reviews.validator';
+import { createReviewSchema, updateReviewSchema, reviewIdSchema, productReviewsSchema, productIdSchema } from './reviews.validator';
 
 const router = Router();
 
@@ -35,7 +35,7 @@ const router = Router();
  *       '404':
  *         description: Product not found
  */
-router.get('/product/:productId', optionalAuth, validateQuery(productReviewsSchema), reviewsController.getProductReviews);
+router.get('/product/:productId', validateParams(productIdSchema), validateQuery(productReviewsSchema), reviewsController.getProductReviews);
 
 /**
  * @swagger
@@ -54,7 +54,7 @@ router.get('/product/:productId', optionalAuth, validateQuery(productReviewsSche
  *       '200':
  *         description: Product rating summary
  */
-router.get('/product/:productId/rating', reviewsController.getProductRating);
+router.get('/product/:productId/rating', validateParams(productIdSchema), reviewsController.getProductRating);
 
 /**
  * @swagger

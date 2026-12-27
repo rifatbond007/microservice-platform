@@ -68,7 +68,7 @@ test_endpoint() {
   fi
 
   local http_code
-  http_code=$(curl "${args[@]}" -X "$method" "${BASE_URL}${path}" 2>/dev/null || echo "000")
+  http_code=$(curl "${args[@]}" -X "$method" "${BASE_URL}${path}" 2>/dev/null || true)
 
   local ok=false
   if [ -n "$expected_code" ]; then
@@ -170,7 +170,7 @@ EOF
   local code
   code=$(curl -s -o "$TEMP_FILE" -w "%{http_code}" --max-time 10 -X POST "${BASE_URL}/api/v1/auth/register" \
     -H "Content-Type: application/json" \
-    -d "$reg_payload" 2>/dev/null || echo "000")
+    -d "$reg_payload" 2>/dev/null || true)
 
   TOKEN=$(extract_token < "$TEMP_FILE")
 
@@ -218,7 +218,7 @@ check_service() {
   local method="${3:-GET}"
 
   local code
-  code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 -X "$method" "${BASE_URL}${path}" 2>/dev/null || echo "000")
+  code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 -X "$method" "${BASE_URL}${path}" 2>/dev/null || true)
   if [ "$code" != "000" ] && [ "$code" != "503" ]; then
     SERVICE_UP[$name]=true
     return 0
@@ -263,8 +263,8 @@ skip_section() {
 
 test_gateway() {
   section "GATEWAY"
-  test_endpoint "GET" "/health" "Health check"
-  test_endpoint "GET" "/routes" "Route listing"
+  test_endpoint "GET" "/health" "Health check" "200"
+  test_endpoint "GET" "/routes" "Route listing (no auth)" "401"
 }
 
 test_auth() {
@@ -278,9 +278,9 @@ test_auth() {
     '{"refreshToken":""}'
   test_endpoint "POST" "/api/v1/auth/forgot-password" "Forgot password" "200" "" \
     "{\"email\": \"${AUTH_EMAIL}\"}"
-  test_endpoint "POST" "/api/v1/auth/reset-password" "Reset password bad token" "400" "" \
+  test_endpoint "POST" "/api/v1/auth/reset-password" "Reset password bad token" "401" "" \
     '{"token":"bad-token","password":"NewPass789!"}'
-  test_endpoint "POST" "/api/v1/auth/verify-email" "Verify email bad token" "400" "" \
+  test_endpoint "POST" "/api/v1/auth/verify-email" "Verify email bad token" "401" "" \
     '{"token":"bad-token"}'
 
   if [ -z "$TOKEN" ]; then return; fi
@@ -296,10 +296,10 @@ test_auth() {
   test_endpoint "GET" "/api/v1/auth/users/profile" "Auth user profile" "200" "$TOKEN"
   test_endpoint "PUT" "/api/v1/auth/users/profile" "Update auth profile" "200" "$TOKEN" \
     '{"firstName":"Test","lastName":"User"}'
+  test_endpoint "GET" "/api/v1/auth/admin/seller-requests" "Admin seller requests (forbidden)" "403" "$TOKEN"
   test_endpoint "DELETE" "/api/v1/auth/users/account" "Deactivate account" "200" "$TOKEN"
 
-  # Admin endpoints should return 403 for regular users
-  test_endpoint "GET" "/api/v1/auth/admin/seller-requests" "Admin seller requests (forbidden)" "403" "$TOKEN"
+  test_endpoint "GET" "/api/v1/auth/me" "Deactivated account is locked out" "401" "$TOKEN"
 
   # Re-register a new user since we deactivated the last one
   local ts
@@ -333,7 +333,7 @@ test_user_service() {
   test_endpoint "GET" "/api/v1/users/me" "Get profile (no auth)" "401" ""
   if [ -n "$tk" ]; then
     test_endpoint "GET" "/api/v1/users/me" "Get profile" "200" "$tk"
-    test_endpoint "POST" "/api/v1/users/me" "Create profile" "200" "$tk" \
+    test_endpoint "POST" "/api/v1/users/me" "Create profile (exists since first read)" "409" "$tk" \
       '{"bio":"Hello world","company":"Acme"}'
     test_endpoint "PUT" "/api/v1/users/me" "Update profile" "200" "$tk" \
       '{"bio":"Updated bio"}'
@@ -381,8 +381,8 @@ test_user_service() {
   fi
 
   # Reviews (gateway blocks unauthenticated for /api/v1/users prefix)
-  test_endpoint "GET" "/api/v1/users/me/reviews/product/${TEST_UUID}" "Get product reviews (no auth)" "401" ""
-  test_endpoint "GET" "/api/v1/users/me/reviews/product/${TEST_UUID}/rating" "Get product rating (no auth)" "401" ""
+  test_endpoint "GET" "/api/v1/users/me/reviews/product/${TEST_UUID}" "Product reviews are public" "200" ""
+  test_endpoint "GET" "/api/v1/users/me/reviews/product/${TEST_UUID}/rating" "Product rating is public" "200" ""
   if [ -n "$tk" ]; then
     test_endpoint "GET" "/api/v1/users/me/reviews/my-reviews" "Get my reviews" "200" "$tk"
     test_endpoint "GET" "/api/v1/users/me/reviews/${TEST_UUID}" "Get review bad id" "404" "$tk"
@@ -416,11 +416,11 @@ test_product_service() {
   if [ -n "$TOKEN" ]; then
     local ts
     ts=$(date +%s)
-    test_endpoint "POST" "/api/v1/products" "Create product" "201" "$TOKEN" \
+    test_endpoint "POST" "/api/v1/products" "Create product (forbidden)" "403" "$TOKEN" \
       "{\"sku\":\"TST-${ts}\",\"name\":\"Test Product\",\"slug\":\"test-prod-${ts}\",\"categoryId\":\"${TEST_UUID}\",\"basePrice\":29.99}"
-    test_endpoint "PUT" "/api/v1/products/${TEST_UUID}" "Update product" "404" "$TOKEN" \
+    test_endpoint "PUT" "/api/v1/products/${TEST_UUID}" "Update product (forbidden)" "403" "$TOKEN" \
       '{"name":"Updated"}'
-    test_endpoint "DELETE" "/api/v1/products/${TEST_UUID}" "Delete product" "404" "$TOKEN"
+    test_endpoint "DELETE" "/api/v1/products/${TEST_UUID}" "Delete product (forbidden)" "403" "$TOKEN"
   fi
 
   # Categories
@@ -432,11 +432,11 @@ test_product_service() {
   if [ -n "$TOKEN" ]; then
     local ts
     ts=$(date +%s)
-    test_endpoint "POST" "/api/v1/categories" "Create category" "201" "$TOKEN" \
+    test_endpoint "POST" "/api/v1/categories" "Create category (forbidden)" "403" "$TOKEN" \
       "{\"name\":\"Test Cat ${ts}\",\"slug\":\"test-cat-${ts}\"}"
-    test_endpoint "PUT" "/api/v1/categories/${TEST_UUID}" "Update category" "404" "$TOKEN" \
+    test_endpoint "PUT" "/api/v1/categories/${TEST_UUID}" "Update category (forbidden)" "403" "$TOKEN" \
       '{"name":"Updated"}'
-    test_endpoint "DELETE" "/api/v1/categories/${TEST_UUID}" "Delete category" "404" "$TOKEN"
+    test_endpoint "DELETE" "/api/v1/categories/${TEST_UUID}" "Delete category (forbidden)" "403" "$TOKEN"
   fi
 
   # Brands
@@ -447,55 +447,55 @@ test_product_service() {
   if [ -n "$TOKEN" ]; then
     local ts
     ts=$(date +%s)
-    test_endpoint "POST" "/api/v1/brands" "Create brand" "201" "$TOKEN" \
+    test_endpoint "POST" "/api/v1/brands" "Create brand (forbidden)" "403" "$TOKEN" \
       "{\"name\":\"Test Brand ${ts}\",\"slug\":\"test-brand-${ts}\"}"
-    test_endpoint "PUT" "/api/v1/brands/${TEST_UUID}" "Update brand" "404" "$TOKEN" \
+    test_endpoint "PUT" "/api/v1/brands/${TEST_UUID}" "Update brand (forbidden)" "403" "$TOKEN" \
       '{"name":"Updated"}'
-    test_endpoint "DELETE" "/api/v1/brands/${TEST_UUID}" "Delete brand" "404" "$TOKEN"
+    test_endpoint "DELETE" "/api/v1/brands/${TEST_UUID}" "Delete brand (forbidden)" "403" "$TOKEN"
   fi
 
   # Variants
-  test_endpoint "GET" "/api/v1/variants/product/${TEST_UUID}" "Variants by product" "200" ""
+  test_endpoint "GET" "/api/v1/variants/product/${TEST_UUID}" "Variants of unknown product" "404" ""
   test_endpoint "GET" "/api/v1/variants/${TEST_UUID}" "Variant by id" "404" ""
 
   if [ -n "$TOKEN" ]; then
     local ts
     ts=$(date +%s)
-    test_endpoint "POST" "/api/v1/variants" "Create variant" "201" "$TOKEN" \
+    test_endpoint "POST" "/api/v1/variants" "Create variant (forbidden)" "403" "$TOKEN" \
       "{\"productId\":\"${TEST_UUID}\",\"sku\":\"VAR-${ts}\",\"name\":\"Test Variant\",\"price\":19.99}"
-    test_endpoint "PUT" "/api/v1/variants/${TEST_UUID}" "Update variant" "404" "$TOKEN" \
+    test_endpoint "PUT" "/api/v1/variants/${TEST_UUID}" "Update variant (forbidden)" "403" "$TOKEN" \
       '{"name":"Updated"}'
-    test_endpoint "DELETE" "/api/v1/variants/${TEST_UUID}" "Delete variant" "404" "$TOKEN"
+    test_endpoint "DELETE" "/api/v1/variants/${TEST_UUID}" "Delete variant (forbidden)" "403" "$TOKEN"
   fi
 
   # Inventory
-  test_endpoint "GET" "/api/v1/inventory" "List inventory" "200" ""
-  test_endpoint "GET" "/api/v1/inventory/product/${TEST_UUID}" "Inventory by product" "200" ""
-  test_endpoint "GET" "/api/v1/inventory/variant/${TEST_UUID}" "Inventory by variant" "200" ""
-  test_endpoint "GET" "/api/v1/inventory/${TEST_UUID}" "Inventory by id" "404" ""
+  test_endpoint "GET" "/api/v1/inventory" "List inventory" "401" ""
+  test_endpoint "GET" "/api/v1/inventory/product/${TEST_UUID}" "Inventory by product" "401" ""
+  test_endpoint "GET" "/api/v1/inventory/variant/${TEST_UUID}" "Inventory by variant" "401" ""
+  test_endpoint "GET" "/api/v1/inventory/${TEST_UUID}" "Inventory by id" "401" ""
 
   if [ -n "$TOKEN" ]; then
-    test_endpoint "POST" "/api/v1/inventory" "Create inventory" "201" "$TOKEN" \
+    test_endpoint "POST" "/api/v1/inventory" "Create inventory (forbidden)" "403" "$TOKEN" \
       "{\"productId\":\"${TEST_UUID}\",\"warehouseId\":\"${TEST_UUID}\",\"quantity\":100}"
-    test_endpoint "POST" "/api/v1/inventory/${TEST_UUID}/adjust" "Adjust inventory" "404" "$TOKEN" \
+    test_endpoint "POST" "/api/v1/inventory/${TEST_UUID}/adjust" "Adjust inventory (forbidden)" "403" "$TOKEN" \
       '{"quantity":50}'
-    test_endpoint "POST" "/api/v1/inventory/${TEST_UUID}/reserve" "Reserve inventory" "404" "$TOKEN" \
+    test_endpoint "POST" "/api/v1/inventory/${TEST_UUID}/reserve" "Reserve inventory (forbidden)" "403" "$TOKEN" \
       '{"quantity":10}'
-    test_endpoint "POST" "/api/v1/inventory/${TEST_UUID}/release" "Release reservation" "404" "$TOKEN" \
+    test_endpoint "POST" "/api/v1/inventory/${TEST_UUID}/release" "Release reservation (forbidden)" "403" "$TOKEN" \
       "{\"quantity\":5,\"reservationId\":\"${TEST_UUID}\"}"
-    test_endpoint "DELETE" "/api/v1/inventory/${TEST_UUID}" "Delete inventory" "404" "$TOKEN"
+    test_endpoint "DELETE" "/api/v1/inventory/${TEST_UUID}" "Delete inventory (forbidden)" "403" "$TOKEN"
   fi
 
   # Warehouses
-  test_endpoint "GET" "/api/v1/inventory/warehouses/all" "List warehouses" "200" ""
-  test_endpoint "GET" "/api/v1/inventory/warehouses/${TEST_UUID}" "Warehouse by id" "404" ""
+  test_endpoint "GET" "/api/v1/inventory/warehouses/all" "List warehouses" "401" ""
+  test_endpoint "GET" "/api/v1/inventory/warehouses/${TEST_UUID}" "Warehouse by id" "401" ""
 
   if [ -n "$TOKEN" ]; then
-    test_endpoint "POST" "/api/v1/inventory/warehouses" "Create warehouse" "201" "$TOKEN" \
+    test_endpoint "POST" "/api/v1/inventory/warehouses" "Create warehouse (forbidden)" "403" "$TOKEN" \
       '{"name":"Main WH","code":"MAIN","addressLine1":"1 Warehouse Rd","city":"Chicago","state":"IL","postalCode":"60601","country":"US"}'
-    test_endpoint "PUT" "/api/v1/inventory/warehouses/${TEST_UUID}" "Update warehouse" "404" "$TOKEN" \
+    test_endpoint "PUT" "/api/v1/inventory/warehouses/${TEST_UUID}" "Update warehouse (forbidden)" "403" "$TOKEN" \
       '{"name":"Updated WH"}'
-    test_endpoint "DELETE" "/api/v1/inventory/warehouses/${TEST_UUID}" "Delete warehouse" "404" "$TOKEN"
+    test_endpoint "DELETE" "/api/v1/inventory/warehouses/${TEST_UUID}" "Delete warehouse (forbidden)" "403" "$TOKEN"
   fi
 }
 
@@ -507,38 +507,25 @@ test_cart_service() {
 
   if [ -z "$TOKEN" ]; then return; fi
 
-  test_endpoint "GET" "/api/v1/carts" "Get cart" "200" "$TOKEN"
+  test_endpoint "GET" "/api/v1/carts" "Get cart before one exists" "404" "$TOKEN"
   test_endpoint "POST" "/api/v1/carts/init" "Init cart" "200" "$TOKEN" "{}"
+  CART_ID=$(python3 -c "import json; print(json.load(open('$TEMP_FILE'))['data']['id'])" 2>/dev/null || echo "$TEST_UUID")
+  test_endpoint "GET" "/api/v1/carts" "Get cart" "200" "$TOKEN"
 
-  # Extract cart ID from init response
-  CART_ID=$(python3 -c "import json; d=json.load(open('$TEMP_FILE')); c=d.get('data',{}); print(c.get('id',''))" 2>/dev/null || echo "")
-  [ -z "$CART_ID" ] && CART_ID="$TEST_UUID"
+  test_endpoint "POST" "/api/v1/carts/items" "Add unknown product" "404" "$TOKEN" \
+    "{\"cartId\":\"${CART_ID}\",\"productId\":\"${TEST_UUID}\",\"quantity\":1}"
+  test_endpoint "PUT" "/api/v1/carts/${CART_ID}/items/${TEST_UUID}" "Update unknown item" "404" "$TOKEN" '{"quantity":3}'
+  test_endpoint "DELETE" "/api/v1/carts/${CART_ID}/items/${TEST_UUID}" "Remove unknown item" "404" "$TOKEN"
+  test_endpoint "GET" "/api/v1/carts/${TEST_UUID}" "Someone else's cart" "404" "$TOKEN"
+  test_endpoint "DELETE" "/api/v1/carts/${TEST_UUID}/clear" "Clear someone else's cart" "404" "$TOKEN"
+  test_endpoint "POST" "/api/v1/carts/${CART_ID}/coupon" "Unknown coupon" "400" "$TOKEN" '{"code":"SAVE10"}'
 
-  test_endpoint "POST" "/api/v1/carts/items" "Add item" "200" "$TOKEN" \
-    "{\"productId\":\"${TEST_UUID}\",\"quantity\":1,\"unitPrice\":29.99}"
-  test_endpoint "PUT" "/api/v1/carts/${CART_ID}/items/${TEST_UUID}" "Update cart item" "404" "$TOKEN" \
-    '{"quantity":3}'
-  test_endpoint "DELETE" "/api/v1/carts/${CART_ID}/items/${TEST_UUID}" "Remove cart item" "404" "$TOKEN"
-  test_endpoint "DELETE" "/api/v1/carts/${CART_ID}/clear" "Clear cart" "404" "$TOKEN" ""
-  test_endpoint "POST" "/api/v1/carts/${CART_ID}/coupon" "Apply coupon" "404" "$TOKEN" \
-    '{"code":"SAVE10"}'
-  test_endpoint "DELETE" "/api/v1/carts/${CART_ID}/coupon" "Remove coupon" "404" "$TOKEN"
-  test_endpoint "DELETE" "/api/v1/carts/${CART_ID}" "Delete cart" "404" "$TOKEN"
-
-  # Saved carts
+  # Saved carts (scripts/flow-test.mjs covers saving and restoring a filled one)
   test_endpoint "GET" "/api/v1/saved-carts" "List saved carts (no auth)" "401" ""
   test_endpoint "GET" "/api/v1/saved-carts" "List saved carts" "200" "$TOKEN"
-  test_endpoint "POST" "/api/v1/saved-carts" "Create saved cart" "201" "$TOKEN" \
-    '{"name":"My Saved Cart"}'
-
-  SC_ID=$(python3 -c "import json; d=json.load(open('$TEMP_FILE')); print((d.get('data') or d).get('id',''))" 2>/dev/null || echo "")
+  test_endpoint "POST" "/api/v1/saved-carts" "Save an empty cart" "400" "$TOKEN" \
+    "{\"name\":\"Empty\",\"cartId\":\"${CART_ID}\"}"
   test_endpoint "GET" "/api/v1/saved-carts/${TEST_UUID}" "Get saved cart bad id" "404" "$TOKEN"
-  if [ -n "$SC_ID" ]; then
-    test_endpoint "GET" "/api/v1/saved-carts/${SC_ID}" "Get saved cart" "200" "$TOKEN"
-    test_endpoint "PUT" "/api/v1/saved-carts/${SC_ID}" "Update saved cart" "200" "$TOKEN" \
-      '{"name":"Updated"}'
-    test_endpoint "DELETE" "/api/v1/saved-carts/${SC_ID}" "Delete saved cart" "200" "$TOKEN"
-  fi
 }
 
 test_order_service() {
@@ -553,7 +540,7 @@ test_order_service() {
   test_endpoint "GET" "/api/v1/orders" "List orders" "200" "$TOKEN"
   test_endpoint "GET" "/api/v1/orders/${TEST_UUID}" "Get order bad id" "404" "$TOKEN"
   test_endpoint "GET" "/api/v1/orders/number/ORD-NONE" "Get order by number" "404" "$TOKEN"
-  test_endpoint "POST" "/api/v1/orders" "Create order bad cart" "400" "$TOKEN" \
+  test_endpoint "POST" "/api/v1/orders" "Create order bad cart" "404" "$TOKEN" \
     "{\"cartId\":\"${TEST_UUID}\",\"shippingAddressId\":\"${TEST_UUID}\",\"billingAddressId\":\"${TEST_UUID}\"}"
   test_endpoint "PUT" "/api/v1/orders/${TEST_UUID}/status" "Update status (forbidden)" "403" "$TOKEN" \
     '{"status":"processing"}'
@@ -572,9 +559,9 @@ test_payment_service() {
   test_endpoint "GET" "/api/v1/payments" "List payments" "200" "$TOKEN"
   test_endpoint "GET" "/api/v1/payments/${TEST_UUID}" "Get payment bad id" "404" "$TOKEN"
   test_endpoint "GET" "/api/v1/payments/order/${TEST_UUID}" "Get payment by order" "404" "$TOKEN"
-  test_endpoint "POST" "/api/v1/payments/process" "Process payment bad order" "400" "$TOKEN" \
-    "{\"orderId\":\"${TEST_UUID}\",\"paymentMethod\":\"stripe\"}"
-  test_endpoint "POST" "/api/v1/payments/${TEST_UUID}/refund" "Refund bad id" "404" "$TOKEN" \
+  test_endpoint "POST" "/api/v1/payments/process" "Process payment bad order" "404" "$TOKEN" \
+    "{\"orderId\":\"${TEST_UUID}\",\"paymentMethod\":\"card\"}"
+  test_endpoint "POST" "/api/v1/payments/${TEST_UUID}/refund" "Refund (forbidden)" "403" "$TOKEN" \
     '{"amount":10.00,"reason":"test"}'
 }
 
@@ -596,14 +583,14 @@ test_notification_service() {
   test_endpoint "GET" "/api/v1/notifications/preferences" "Get preferences (no auth)" "401" ""
   test_endpoint "GET" "/api/v1/notifications/preferences" "Get preferences" "200" "$TOKEN"
   test_endpoint "PUT" "/api/v1/notifications/preferences" "Update preferences" "200" "$TOKEN" \
-    '{"email":true,"push":false}'
+    '{"emailEnabled":true,"pushEnabled":false}'
 }
 
 test_search_service() {
   section "SEARCH SERVICE"
   if ! ${SERVICE_UP[search]}; then skip_section; return; fi
 
-  test_endpoint "GET" "/api/v1/search/products" "Search products (no query)" "400" ""
+  test_endpoint "GET" "/api/v1/search/products" "Search products (no query lists all)" "200" ""
   test_endpoint "GET" "/api/v1/search/products?q=test" "Search with query" "200" ""
   test_endpoint "GET" "/api/v1/search/suggestions" "Search suggestions (no query)" "400" ""
   test_endpoint "GET" "/api/v1/search/trending" "Trending searches" "200" ""
@@ -619,7 +606,7 @@ test_admin_service() {
   if ! ${SERVICE_UP[admin]}; then skip_section; return; fi
 
   test_endpoint "GET" "/api/v1/admin/dashboard/stats" "Dashboard stats (no auth)" "401" ""
-  test_endpoint "GET" "/api/v1/admin/settings/public" "Public settings (no auth)" "401" ""
+  test_endpoint "GET" "/api/v1/admin/settings/public" "Public settings (no auth)" "200" ""
 
   if [ -z "$TOKEN" ]; then return; fi
 
@@ -687,7 +674,7 @@ test_inter_service_auth() {
   local probe_code
   probe_code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 \
     -H "x-user-id: probe" \
-    "${order_port}/api/v1/orders" 2>/dev/null || echo "000")
+    "${order_port}/api/v1/orders" 2>/dev/null || true)
   if [ "$probe_code" = "000" ]; then
     yellow "  → Downstream services not reachable on :3005/:3006 — skipping"
     return
@@ -702,7 +689,7 @@ test_inter_service_auth() {
     -H "x-user-id: forged-user" \
     -H "x-user-email: attacker@example.com" \
     -H "x-user-role: admin" \
-    "${order_port}/api/v1/orders" 2>/dev/null || echo "000")
+    "${order_port}/api/v1/orders" 2>/dev/null || true)
   if [ "$code" = "401" ]; then
     PASS=$((PASS + 1))
     green "  ✓ Order port rejects forged x-user-id (401 INTER_SERVICE_SIGNATURE_INVALID)"
@@ -718,7 +705,7 @@ test_inter_service_auth() {
     -H "Content-Type: application/json" \
     -X POST \
     -d '{"orderId":"00000000-0000-0000-0000-000000000000","paymentMethod":"card"}' \
-    "${payment_port}/api/v1/payments/process" 2>/dev/null || echo "000")
+    "${payment_port}/api/v1/payments/process" 2>/dev/null || true)
   if [ "$code" = "401" ]; then
     PASS=$((PASS + 1))
     green "  ✓ Payment port rejects forged x-user-id (401 INTER_SERVICE_SIGNATURE_INVALID)"
@@ -734,7 +721,7 @@ test_inter_service_auth() {
   if [ -n "$TOKEN" ]; then
     code=$(curl -s -o "$TEMP_FILE" -w "%{http_code}" --max-time 5 \
       -H "Authorization: Bearer $TOKEN" \
-      "${gateway_host}/api/v1/orders" 2>/dev/null || echo "000")
+      "${gateway_host}/api/v1/orders" 2>/dev/null || true)
     if [ "$code" = "200" ]; then
       PASS=$((PASS + 1))
       green "  ✓ Gateway-signed request reaches order-service (200)"
@@ -799,6 +786,7 @@ main() {
   test_admin_service
   test_inter_service_auth
   summary
+  [ "$FAIL" -eq 0 ]
 }
 
 main

@@ -1,176 +1,105 @@
-import { inventoryRepository, warehouseRepository, productRepository } from '../../repositories';
-import { NotFoundError } from '../../utils/errors';
-import { logger } from '../../utils/logger';
+import { inventoryRepository, warehouseRepository } from '../../repositories';
+import type { InventoryRecord } from '../../repositories/inventory.repository';
+import { insufficientStock } from '../../repositories/stock.repository';
+import { ConflictError, NotFoundError } from '@ecommerce/common';
+import { logger } from '../../lib/logger';
+import { canManage, isAdmin, type Caller } from '../../utils/access';
+import { productsService } from '../products/products.service';
 import type { CreateInventoryInput, InventoryQueryInput, CreateWarehouseInput, UpdateWarehouseInput } from './inventory.validator';
-import type { InventoryResponse, PaginatedInventoryResponse, WarehouseResponse } from './inventory.types';
+import type { InventoryPage, InventoryResponse, WarehouseResponse } from './inventory.types';
 
+/** Sellers see and change only the inventory of their own products; admins see all. */
 export class InventoryService {
-  async getInventoryById(id: string): Promise<InventoryResponse> {
-    const inventory = await inventoryRepository.findById(id);
-
-    if (!inventory) {
-      throw new NotFoundError('Inventory');
-    }
-
-    return this.formatInventoryResponse(inventory);
+  async getInventoryById(id: string, caller: Caller): Promise<InventoryResponse> {
+    return this.format(await this.requireManaged(id, caller));
   }
 
-  async getInventoryByProductId(productId: string): Promise<InventoryResponse[]> {
-    const product = await productRepository.findById(productId);
-
-    if (!product) {
-      throw new NotFoundError('Product');
-    }
-
+  async getInventoryByProductId(productId: string, caller: Caller): Promise<InventoryResponse[]> {
+    await productsService.requireManaged(productId, caller);
     const inventories = await inventoryRepository.findByProductId(productId);
-    return inventories.map(this.formatInventoryResponse);
+    return inventories.map((inventory) => this.format(inventory));
   }
 
-  async getInventoryByVariantId(variantId: string): Promise<InventoryResponse | null> {
+  async getInventoryByVariantId(variantId: string, caller: Caller): Promise<InventoryResponse | null> {
     const inventory = await inventoryRepository.findByVariantId(variantId);
-
-    if (!inventory) {
-      return null;
-    }
-
-    return this.formatInventoryResponse(inventory);
+    return inventory && canManage(inventory.product, caller) ? this.format(inventory) : null;
   }
 
-  async getInventories(query: InventoryQueryInput): Promise<PaginatedInventoryResponse> {
-    const page = parseInt(query.page || '1', 10);
-    const limit = parseInt(query.limit || '20', 10);
-
-    if (query.lowStock) {
-      const inventories = await inventoryRepository.findLowStock();
-      return {
-        data: inventories.map(this.formatInventoryResponse),
-        pagination: {
-          page,
-          limit,
-          total: inventories.length,
-          totalPages: 1,
-        },
-      };
-    }
-
-    if (query.outOfStock) {
-      const inventories = await inventoryRepository.findOutOfStock();
-      return {
-        data: inventories.map(this.formatInventoryResponse),
-        pagination: {
-          page,
-          limit,
-          total: inventories.length,
-          totalPages: 1,
-        },
-      };
-    }
-
-    const result = await inventoryRepository.findAll(page, limit);
-
+  async getInventories(query: InventoryQueryInput, caller: Caller): Promise<InventoryPage> {
+    const { page, limit, lowStock, outOfStock } = query;
+    const sellerId = isAdmin(caller) ? undefined : caller.userId;
+    const { inventories, total } = await inventoryRepository.findAll(
+      { sellerId, lowStock, outOfStock },
+      page,
+      limit
+    );
     return {
-      data: result.inventories.map(this.formatInventoryResponse),
-      pagination: {
-        page: result.page,
-        limit: result.limit,
-        total: result.total,
-        totalPages: Math.ceil(result.total / result.limit),
-      },
+      inventories: inventories.map((inventory) => this.format(inventory)),
+      pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
     };
   }
 
-  async createInventory(input: CreateInventoryInput): Promise<InventoryResponse> {
-    const product = await productRepository.findById(input.productId);
-
-    if (!product) {
-      throw new NotFoundError('Product');
+  async createInventory(input: CreateInventoryInput, caller: Caller): Promise<InventoryResponse> {
+    const product = await productsService.requireManaged(input.productId, caller);
+    if (input.variantId && !product.variants.some(({ id }) => id === input.variantId)) {
+      throw new NotFoundError('Product variant');
     }
-
-    const warehouse = await warehouseRepository.findById(input.warehouseId);
-
-    if (!warehouse) {
+    if (!(await warehouseRepository.findById(input.warehouseId))) {
       throw new NotFoundError('Warehouse');
     }
 
-    const inventory = await inventoryRepository.create({
-      productId: input.productId,
-      variantId: input.variantId,
-      warehouseId: input.warehouseId,
-      quantity: input.quantity,
-      reorderPoint: input.reorderPoint,
-      reorderQuantity: input.reorderQuantity,
-    });
-
+    const inventory = await inventoryRepository.create(input);
     logger.info('Inventory created', { inventoryId: inventory.id, productId: input.productId });
-
-    return this.formatInventoryResponse(inventory);
+    await productsService.announceStock([input.productId]);
+    return this.format(inventory);
   }
 
-  async adjustQuantity(id: string, adjustment: number): Promise<InventoryResponse> {
-    const inventory = await inventoryRepository.findById(id);
-
-    if (!inventory) {
-      throw new NotFoundError('Inventory');
-    }
-
-    const updated = await inventoryRepository.adjustQuantity(id, adjustment);
-
-    if (!updated) {
-      throw new NotFoundError('Inventory');
-    }
-
-    logger.info('Inventory adjusted', { inventoryId: id, adjustment, newQuantity: updated.quantity });
-
-    return this.formatInventoryResponse(updated);
+  async adjustQuantity(id: string, adjustment: number, caller: Caller): Promise<InventoryResponse> {
+    return this.change(id, caller, () => inventoryRepository.adjustQuantity(id, adjustment));
   }
 
-  async reserveQuantity(id: string, quantity: number): Promise<InventoryResponse> {
-    const inventory = await inventoryRepository.findById(id);
-
-    if (!inventory) {
-      throw new NotFoundError('Inventory');
-    }
-
-    try {
-      const updated = await inventoryRepository.reserveQuantity(id, quantity);
-      logger.info('Inventory reserved', { inventoryId: id, quantity });
-      return this.formatInventoryResponse(updated);
-    } catch (error) {
-      throw new Error('Insufficient inventory');
-    }
+  async reserveQuantity(id: string, quantity: number, caller: Caller): Promise<InventoryResponse> {
+    return this.change(id, caller, () => inventoryRepository.reserveQuantity(id, quantity));
   }
 
-  async releaseReservation(id: string, quantity: number): Promise<InventoryResponse> {
-    const inventory = await inventoryRepository.findById(id);
-
-    if (!inventory) {
-      throw new NotFoundError('Inventory');
-    }
-
-    const updated = await inventoryRepository.releaseReservation(id, quantity);
-
-    if (!updated) {
-      throw new NotFoundError('Inventory');
-    }
-
-    logger.info('Inventory reservation released', { inventoryId: id, quantity });
-
-    return this.formatInventoryResponse(updated);
+  async releaseReservation(id: string, quantity: number, caller: Caller): Promise<InventoryResponse> {
+    return this.change(id, caller, () => inventoryRepository.releaseReservation(id, quantity));
   }
 
-  async deleteInventory(id: string): Promise<void> {
-    const inventory = await inventoryRepository.findById(id);
-
-    if (!inventory) {
-      throw new NotFoundError('Inventory');
-    }
-
+  async deleteInventory(id: string, caller: Caller): Promise<void> {
+    const inventory = await this.requireManaged(id, caller);
     await inventoryRepository.delete(id);
-
     logger.info('Inventory deleted', { inventoryId: id });
+    await productsService.announceStock([inventory.productId]);
   }
 
-  private formatInventoryResponse(inventory: any): InventoryResponse {
+  private async change(
+    id: string,
+    caller: Caller,
+    apply: () => Promise<boolean>
+  ): Promise<InventoryResponse> {
+    const before = await this.requireManaged(id, caller);
+    if (!(await apply())) {
+      throw insufficientStock(before.productId, before.quantity - before.reservedQuantity);
+    }
+    const after = await this.requireManaged(id, caller);
+    logger.info('Inventory changed', {
+      inventoryId: id,
+      quantity: after.quantity,
+      reservedQuantity: after.reservedQuantity,
+    });
+    await productsService.announceStock([after.productId]);
+    return this.format(after);
+  }
+
+  private async requireManaged(id: string, caller: Caller): Promise<InventoryRecord> {
+    const inventory = await inventoryRepository.findById(id);
+    if (!inventory || !canManage(inventory.product, caller)) throw new NotFoundError('Inventory');
+    return inventory;
+  }
+
+  private format(inventory: InventoryRecord): InventoryResponse {
+    const { product, variant, warehouse } = inventory;
     return {
       id: inventory.id,
       productId: inventory.productId,
@@ -183,21 +112,9 @@ export class InventoryService {
       lastRestockedAt: inventory.lastRestockedAt,
       createdAt: inventory.createdAt,
       updatedAt: inventory.updatedAt,
-      product: {
-        id: inventory.product.id,
-        name: inventory.product.name,
-        sku: inventory.product.sku,
-      },
-      variant: inventory.variant ? {
-        id: inventory.variant.id,
-        name: inventory.variant.name,
-        sku: inventory.variant.sku,
-      } : null,
-      warehouse: {
-        id: inventory.warehouse.id,
-        name: inventory.warehouse.name,
-        code: inventory.warehouse.code,
-      },
+      product: { id: product.id, name: product.name, sku: product.sku },
+      variant,
+      warehouse,
     };
   }
 }
@@ -215,13 +132,13 @@ export class WarehouseService {
 
   async getAllWarehouses(includeInactive: boolean = false): Promise<WarehouseResponse[]> {
     const warehouses = await warehouseRepository.findAll(includeInactive);
-    return warehouses.map(this.formatWarehouseResponse);
+    return warehouses.map((warehouse) => this.formatWarehouseResponse(warehouse));
   }
 
   async createWarehouse(input: CreateWarehouseInput): Promise<WarehouseResponse> {
     const existing = await warehouseRepository.findByCode(input.code);
     if (existing) {
-      throw new NotFoundError('Warehouse with this code already exists');
+      throw new ConflictError('Warehouse with this code already exists');
     }
 
     const warehouse = await warehouseRepository.create({
@@ -270,6 +187,10 @@ export class WarehouseService {
 
     if (!existing) {
       throw new NotFoundError('Warehouse');
+    }
+
+    if (await warehouseRepository.hasInventory(id)) {
+      throw new ConflictError('Cannot delete a warehouse that holds inventory');
     }
 
     await warehouseRepository.delete(id);

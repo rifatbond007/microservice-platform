@@ -4,10 +4,13 @@
   "private": true,
   "description": "E-commerce Microservices Platform",
   "workspaces": [
-    "services/*",
-    "packages/*"
+    "packages/*",
+    "services/*"
   ],
   "scripts": {
+    "postinstall": "npm run build:packages && npm run prisma:generate",
+    "prisma:generate": "bash scripts/prisma-generate.sh",
+    "build:packages": "npm run build --workspace=packages/common --workspace=packages/inter-service --workspace=packages/events",
     "dev:gateway": "npm run dev --workspace=services/gateway",
     "dev:auth": "npm run dev --workspace=services/auth",
     "dev:user": "npm run dev --workspace=services/user",
@@ -15,16 +18,27 @@
     "dev:cart": "npm run dev --workspace=services/cart",
     "dev:order": "npm run dev --workspace=services/order",
     "dev:payment": "npm run dev --workspace=services/payment",
-    "dev:all": "concurrently \"npm run dev:gateway\" \"npm run dev:auth\" \"npm run dev:product\" \"npm run dev:cart\" \"npm run dev:order\" \"npm run dev:payment\"",
-    "build": "npm run build --workspaces",
-    "test": "npm run test --workspaces",
-    "lint": "npm run lint --workspaces",
+    "dev:all": "concurrently -n gateway,auth,user,product,cart,order,payment,notification,search,admin \"npm run dev:gateway\" \"npm run dev:auth\" \"npm run dev:user\" \"npm run dev:product\" \"npm run dev:cart\" \"npm run dev:order\" \"npm run dev:payment\" \"npm run dev:notification\" \"npm run dev:search\" \"npm run dev:admin\"",
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present",
     "dev:native": "bash scripts/dev.sh",
     "dev:native:status": "bash scripts/dev.sh status",
-    "dev:native:stop": "bash scripts/dev.sh stop"
+    "dev:native:stop": "bash scripts/dev.sh stop",
+    "dev:notification": "npm run dev --workspace=services/notification",
+    "dev:search": "npm run dev --workspace=services/search",
+    "dev:admin": "npm run dev --workspace=services/admin"
   },
   "devDependencies": {
+    "@types/express": "^4.17.21",
+    "@types/jest": "^29.5.12",
+    "@types/node": "^20.11.20",
+    "@typescript-eslint/eslint-plugin": "^7.0.1",
+    "@typescript-eslint/parser": "^7.0.1",
     "concurrently": "^8.2.2",
+    "eslint": "^8.57.0",
+    "jest": "^29.7.0",
+    "ts-jest": "^29.1.2",
     "typescript": "^5.3.3"
   },
   "engines": {

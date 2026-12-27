@@ -18,6 +18,9 @@ const mockSessionDelete = jest.fn() as Mock<Promise<void>, [string]>;
 const mockSessionDeleteByUserId = jest.fn() as Mock<Promise<void>, [string]>;
 const mockSessionDeleteByTokenHash = jest.fn() as Mock<Promise<void>, [string]>;
 
+const mockSessionConsume = jest.fn() as Mock<Promise<boolean>, [string, string]>;
+const mockPublish = jest.fn();
+
 // Login attempt mock
 const mockLoginAttemptCreate = jest.fn() as Mock<Promise<any>, [any]>;
 
@@ -42,6 +45,7 @@ jest.mock('../src/repositories/session.repository', () => ({
     delete: mockSessionDelete,
     deleteByUserId: mockSessionDeleteByUserId,
     deleteByTokenHash: mockSessionDeleteByTokenHash,
+    consume: mockSessionConsume,
   },
 }));
 
@@ -50,6 +54,8 @@ jest.mock('../src/repositories/login-attempt.repository', () => ({
     create: mockLoginAttemptCreate,
   },
 }));
+
+jest.mock('../src/lib/events', () => ({ eventBus: { publish: mockPublish } }));
 
 jest.mock('../src/utils/jwt', () => ({
   generateAccessToken: jest.fn(() => 'mock-access-token'),
@@ -108,7 +114,7 @@ describe('AuthService', () => {
       });
 
       expect(result).toHaveProperty('user');
-      expect(result).toHaveProperty('tokens');
+      expect(result.tokens).toBeUndefined(); // not until the email is verified
       expect(mockCreate).toHaveBeenCalled();
     });
 
@@ -265,15 +271,12 @@ describe('AuthService', () => {
     it('should refresh token successfully', async () => {
       const { authService } = await import('../src/modules/auth/auth.service');
       
-      mockSessionFindByTokenHash.mockResolvedValue({
-        id: 'session-id',
-        userId: 'user-id',
-        tokenHash: 'hashed-token',
-      });
+      mockSessionConsume.mockResolvedValue(true);
       mockFindById.mockResolvedValue({
         id: 'user-id',
         email: 'test@example.com',
         isActive: true,
+        isVerified: true,
         role: 'user',
       });
 
@@ -286,11 +289,85 @@ describe('AuthService', () => {
     it('should throw error if session not found', async () => {
       const { authService } = await import('../src/modules/auth/auth.service');
       
-      mockSessionFindByTokenHash.mockResolvedValue(null);
+      mockSessionConsume.mockResolvedValue(false);
 
       await expect(
         authService.refreshToken('invalid-token')
       ).rejects.toThrow('Invalid or expired refresh token');
+    });
+
+    it('does not renew a session for an unverified email', async () => {
+      const { authService } = await import('../src/modules/auth/auth.service');
+      mockSessionConsume.mockResolvedValue(true);
+      mockFindById.mockResolvedValue({ id: 'user-id', email: 'test@example.com', isActive: true, isVerified: false });
+      await expect(authService.refreshToken('t')).rejects.toThrow('verify your email');
+    });
+
+    it('accepts a refresh token only once', async () => {
+      const { authService } = await import('../src/modules/auth/auth.service');
+      mockSessionConsume.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+      mockFindById.mockResolvedValue({ id: 'user-id', email: 'test@example.com', isActive: true, isVerified: true, role: 'user' });
+
+      const results = await Promise.allSettled([
+        authService.refreshToken('same-token'),
+        authService.refreshToken('same-token'),
+      ]);
+
+      expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+      expect(mockSessionConsume).toHaveBeenCalledWith('hashed-same-token', 'user-id');
+      expect(mockSessionCreate).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('admin address', () => {
+    it('never grants admin on registration, whatever the case of the address', async () => {
+      const { config } = await import('../src/config');
+      const { authService } = await import('../src/modules/auth/auth.service');
+      config.admin.email = 'admin@shop.test';
+      mockExistsByEmail.mockResolvedValue(false);
+      mockExistsByUsername.mockResolvedValue(false);
+      mockCreate.mockImplementation((data: any) => Promise.resolve({ id: 'user-id', isActive: true, ...data }));
+
+      for (const email of ['admin@shop.test', ' Admin@Shop.TEST ']) {
+        const { user } = await authService.register({
+          email, password: 'Password123', username: 'mallory', firstName: 'M', lastName: 'L',
+        });
+        expect(user.role).toBe('user');
+        expect(user.roles).toEqual(['user']);
+      }
+      expect(mockCreate.mock.calls.map(([data]) => [data.email, data.role])).toEqual([
+        ['admin@shop.test', 'user'],
+        ['admin@shop.test', 'user'],
+      ]);
+      expect(mockPublish).toHaveBeenCalledWith('user.registered', {
+        userId: 'user-id', email: 'admin@shop.test', username: 'mallory',
+      });
+    });
+  });
+
+  describe('lockout', () => {
+    it('starts a fresh count after a lock has expired', async () => {
+      const { authService } = await import('../src/modules/auth/auth.service');
+      const bcrypt = await import('bcrypt');
+      (bcrypt.compare as jest.Mock).mockResolvedValueOnce(false);
+      mockFindByEmail.mockResolvedValue({
+        id: 'user-id', email: 'test@example.com', passwordHash: 'x', isActive: true, isVerified: true,
+        failedLoginAttempts: 5, lockedUntil: new Date(Date.now() - 1000),
+      });
+
+      await expect(
+        authService.login({ email: 'test@example.com', password: 'wrong' })
+      ).rejects.toThrow('Invalid email or password');
+      expect(mockUpdate).toHaveBeenCalledWith('user-id', { failedLoginAttempts: 1, lockedUntil: null });
+      expect(mockIncrementFailedLoginAttempts).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getUserById', () => {
+    it('rejects a disabled account', async () => {
+      const { authService } = await import('../src/modules/auth/auth.service');
+      mockFindById.mockResolvedValue({ id: 'user-id', isActive: false });
+      await expect(authService.getUserById('user-id')).rejects.toMatchObject({ statusCode: 401 });
     });
   });
 
@@ -302,6 +379,13 @@ describe('AuthService', () => {
 
       await expect(authService.logout('user-id')).resolves.not.toThrow();
       expect(mockSessionDeleteByUserId).toHaveBeenCalledWith('user-id');
+    });
+
+    it('only deletes a session of the caller', async () => {
+      const { authService } = await import('../src/modules/auth/auth.service');
+      await authService.logout('user-id', 'someone-elses-token');
+      expect(mockSessionDeleteByTokenHash).toHaveBeenCalledWith('hashed-someone-elses-token', 'user-id');
+      expect(mockSessionDeleteByUserId).not.toHaveBeenCalled();
     });
   });
 });

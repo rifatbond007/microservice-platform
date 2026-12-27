@@ -1,13 +1,12 @@
 import { Response, NextFunction } from 'express';
 import { reviewsService } from './reviews.service';
-import { AuthenticatedRequest } from '../../middleware';
+import { AuthenticatedRequest, callerOf } from '../../middleware';
 
 export class ReviewsController {
   async getProductReviews(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
       const { productId } = req.params;
-      const page = parseInt(req.query.page as string) || 1;
-      const limit = parseInt(req.query.limit as string) || 10;
+      const { page, limit } = req.query as unknown as { page: number; limit: number };
 
       const result = await reviewsService.getProductReviews(productId, page, limit);
 
@@ -37,7 +36,7 @@ export class ReviewsController {
   async getReviewById(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
       const { id } = req.params;
-      const review = await reviewsService.getReviewById(id);
+      const review = await reviewsService.getReviewById(id, req.user?.userId);
 
       res.status(200).json({
         success: true,
@@ -50,8 +49,7 @@ export class ReviewsController {
 
   async createReview(req: AuthenticatedRequest, res: Response, next: NextFunction) {
     try {
-      const userId = req.user!.userId;
-      const review = await reviewsService.createReview(userId, req.body);
+      const review = await reviewsService.createReview(req.user!, callerOf(req), req.body);
 
       res.status(201).json({
         success: true,

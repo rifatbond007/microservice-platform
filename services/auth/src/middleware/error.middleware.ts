@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
-import { AppError, isPrismaError, handlePrismaError } from '../utils/errors';
-import { logger } from '../utils/logger';
+import { AppError, isPrismaError, handlePrismaError } from '@ecommerce/common';
+import { logger } from '../lib/logger';
 
 export const errorHandler = (
   err: Error,
@@ -44,7 +44,8 @@ export const errorHandler = (
       success: false,
       error: {
         code: appError.errorCode,
-        message: appError.message,
+        // A generic database error carries the raw driver text.
+        message: appError.statusCode === 500 ? 'An unexpected error occurred' : appError.message,
       },
     });
   }
