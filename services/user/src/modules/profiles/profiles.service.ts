@@ -23,11 +23,8 @@ export interface ProfileResponse {
 
 export class ProfilesService {
   async getProfile(userId: string): Promise<ProfileResponse> {
-    const profile = await profileRepository.findByUserId(userId);
-
-    if (!profile) {
-      throw new NotFoundError('Profile');
-    }
+    // Accounts are created in the auth service, so the first read makes the row.
+    const profile = await profileRepository.getOrCreate(userId);
 
     return this.formatProfileResponse(profile);
   }
@@ -60,14 +57,11 @@ export class ProfilesService {
   }
 
   async updateProfile(userId: string, input: UpdateProfileInput): Promise<ProfileResponse> {
-    const existing = await profileRepository.findByUserId(userId);
-
-    if (!existing) {
-      throw new NotFoundError('Profile');
-    }
+    await profileRepository.getOrCreate(userId);
 
     const profile = await profileRepository.update(userId, {
-      dateOfBirth: input.dateOfBirth ? new Date(input.dateOfBirth) : null,
+      // undefined leaves the stored value alone; null clears it.
+      dateOfBirth: input.dateOfBirth ? new Date(input.dateOfBirth) : (input.dateOfBirth as null | undefined),
       gender: input.gender,
       language: input.language,
       timezone: input.timezone,

@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
-import { AppError } from '@ecommerce/common';
+import { AppError, isPrismaError, handlePrismaError } from '@ecommerce/common';
 import { logger } from '../lib/logger';
 
 export const errorHandler = (
@@ -16,6 +16,24 @@ export const errorHandler = (
         code: err.errorCode,
         message: err.message,
         ...(validationError.details && { details: validationError.details }),
+      },
+    });
+  }
+
+  if (isPrismaError(err)) {
+    const appError = handlePrismaError(err);
+    logger.error('Database error', {
+      code: err.code,
+      message: err.message,
+      path: req.path,
+      method: req.method,
+    });
+    return res.status(appError.statusCode).json({
+      success: false,
+      error: {
+        code: appError.errorCode,
+        // A generic database error carries the raw driver text.
+        message: appError.statusCode === 500 ? 'An unexpected error occurred' : appError.message,
       },
     });
   }

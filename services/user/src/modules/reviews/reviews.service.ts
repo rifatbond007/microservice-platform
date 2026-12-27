@@ -1,11 +1,15 @@
 import { reviewRepository } from '../../repositories';
-import { NotFoundError, ForbiddenError } from '@ecommerce/common';
+import { ConflictError, NotFoundError, ForbiddenError } from '@ecommerce/common';
+import { config } from '../../config';
 import { logger } from '../../lib/logger';
+import { callService } from '../../lib/service-client';
+import type { AuthUser, Caller } from '../../middleware';
 import type { CreateReviewInput, UpdateReviewInput } from './reviews.validator';
 
 export interface ReviewResponse {
   id: string;
   userId: string;
+  authorName: string;
   productId: string;
   orderId: string | null;
   rating: number;
@@ -21,22 +25,37 @@ export interface ReviewResponse {
 
 export interface PaginatedReviewsResponse {
   reviews: ReviewResponse[];
-  total: number;
-  page: number;
-  limit: number;
-  totalPages: number;
+  pagination: { page: number; limit: number; total: number; totalPages: number };
+  averageRating: number;
+  totalReviews: number;
 }
+
+interface OrderSummary {
+  id: string;
+  status: string;
+  items: { productId: string }[];
+}
+
+/** "First L.". Never falls back to the email, which would publish it. */
+const displayName = ({ firstName, lastName }: AuthUser): string => {
+  const first = firstName?.trim();
+  if (!first) return 'Customer';
+  const initial = lastName?.trim().charAt(0).toUpperCase();
+  return initial ? `${first} ${initial}.` : first;
+};
 
 export class ReviewsService {
   async getProductReviews(productId: string, page: number = 1, limit: number = 10): Promise<PaginatedReviewsResponse> {
-    const result = await reviewRepository.findByProductId(productId, page, limit);
+    const [result, rating] = await Promise.all([
+      reviewRepository.findByProductId(productId, page, limit),
+      reviewRepository.getProductRating(productId),
+    ]);
 
     return {
       reviews: result.reviews.map(this.formatReviewResponse),
-      total: result.total,
-      page: result.page,
-      limit: result.limit,
-      totalPages: Math.ceil(result.total / result.limit),
+      pagination: { page, limit, total: result.total, totalPages: Math.ceil(result.total / limit) },
+      averageRating: rating.averageRating,
+      totalReviews: rating.reviewCount,
     };
   }
 
@@ -45,40 +64,40 @@ export class ReviewsService {
     return reviews.map(this.formatReviewResponse);
   }
 
-  async getReviewById(id: string): Promise<ReviewResponse> {
+  async getReviewById(id: string, viewerId?: string): Promise<ReviewResponse> {
     const review = await reviewRepository.findById(id);
 
-    if (!review) {
+    if (!review || (!review.isApproved && review.userId !== viewerId)) {
       throw new NotFoundError('Review');
     }
 
     return this.formatReviewResponse(review);
   }
 
-  async createReview(userId: string, input: CreateReviewInput): Promise<ReviewResponse> {
-    if (input.orderId) {
-      const existingReviews = await reviewRepository.findByOrderId(input.orderId);
-      const productHasReview = existingReviews.some(
-        (r: { productId: string }) => r.productId === input.productId
-      );
-      
-      if (productHasReview) {
-        throw new ForbiddenError('You have already reviewed this product from this order');
-      }
+  async createReview(user: AuthUser, caller: Caller, input: CreateReviewInput): Promise<ReviewResponse> {
+    const { userId } = user;
+    const { productId } = input;
+
+    if (await reviewRepository.findByUserAndProduct(userId, productId)) {
+      throw new ConflictError('You have already reviewed this product');
     }
+
+    const orderId = await this.findDeliveredOrder(caller, productId, input.orderId);
 
     const review = await reviewRepository.create({
       userId,
-      productId: input.productId,
-      orderId: input.orderId,
+      authorName: displayName(user),
+      productId,
+      orderId,
       rating: input.rating,
-      title: input.title,
+      title: input.title ?? '',
       content: input.content,
       images: input.images,
-      isVerifiedPurchase: !!input.orderId,
+      isVerifiedPurchase: orderId !== undefined,
     });
 
-    logger.info('Review created', { userId, reviewId: review.id, productId: input.productId });
+    logger.info('Review created', { userId, reviewId: review.id, productId });
+    await this.publishRating(productId);
 
     return this.formatReviewResponse(review);
   }
@@ -94,9 +113,15 @@ export class ReviewsService {
       throw new ForbiddenError('You can only update your own reviews');
     }
 
-    const review = await reviewRepository.update(id, input);
+    const review = await reviewRepository.update(id, {
+      rating: input.rating,
+      title: input.title,
+      content: input.content,
+      images: input.images,
+    });
 
     logger.info('Review updated', { userId, reviewId: id });
+    await this.publishRating(existing.productId);
 
     return this.formatReviewResponse(review);
   }
@@ -115,6 +140,7 @@ export class ReviewsService {
     await reviewRepository.delete(id);
 
     logger.info('Review deleted', { userId, reviewId: id });
+    await this.publishRating(existing.productId);
   }
 
   async markHelpful(reviewId: string, userId: string): Promise<{ helpfulCount: number }> {
@@ -137,10 +163,65 @@ export class ReviewsService {
     return reviewRepository.getProductRating(productId);
   }
 
+  /**
+   * Id of a delivered order of the caller that contains the product. The order
+   * service decides ownership. If it cannot be reached, the review is still
+   * accepted, only without the verified badge.
+   */
+  private async findDeliveredOrder(
+    caller: Caller,
+    productId: string,
+    orderId?: string
+  ): Promise<string | undefined> {
+    const request = { baseURL: config.orderService.url, method: 'GET', ...caller };
+    try {
+      const orders = orderId
+        ? [await callService<OrderSummary>({ ...request, path: `/api/v1/orders/${orderId}` })]
+        : (
+            await callService<{ orders: OrderSummary[] }>({
+              ...request,
+              path: '/api/v1/orders',
+              query: { status: 'delivered', limit: 100 },
+            })
+          ).orders;
+      return orders.find(
+        (order) =>
+          order.status === 'delivered' && order.items.some((item) => item.productId === productId)
+      )?.id;
+    } catch (error) {
+      logger.warn('Could not verify the purchase for a review', {
+        productId,
+        orderId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return undefined;
+    }
+  }
+
+  /** Best effort: the next review of the product corrects a missed update. */
+  private async publishRating(productId: string): Promise<void> {
+    try {
+      const { averageRating, reviewCount } = await reviewRepository.getProductRating(productId);
+      await callService({
+        baseURL: config.productService.url,
+        method: 'POST',
+        path: `/api/v1/products/internal/${productId}/rating`,
+        body: { averageRating, reviewCount },
+        internal: true,
+      });
+    } catch (error) {
+      logger.warn('Could not update the product rating', {
+        productId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
   private formatReviewResponse(review: any): ReviewResponse {
     return {
       id: review.id,
       userId: review.userId,
+      authorName: review.authorName,
       productId: review.productId,
       orderId: review.orderId,
       rating: review.rating,

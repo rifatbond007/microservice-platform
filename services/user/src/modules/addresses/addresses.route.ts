@@ -1,8 +1,8 @@
 import { Router } from 'express';
 import { addressesController } from './addresses.controller';
 import { authenticate } from '../../middleware';
-import { validate, validateParams } from '../../utils/validate';
-import { createAddressSchema, updateAddressSchema, addressIdSchema } from './addresses.validator';
+import { validate, validateParams, validateQuery } from '../../utils/validate';
+import { createAddressSchema, updateAddressSchema, addressIdSchema, listAddressesSchema } from './addresses.validator';
 
 const router = Router();
 
@@ -20,7 +20,7 @@ const router = Router();
  *       '401':
  *         description: Unauthorized
  */
-router.get('/', authenticate, addressesController.getAddresses);
+router.get('/', authenticate, validateQuery(listAddressesSchema), addressesController.getAddresses);
 
 /**
  * @swagger

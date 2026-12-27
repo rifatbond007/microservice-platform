@@ -1,60 +1,28 @@
-import { z, ZodSchema } from 'zod';
+import { ZodSchema } from 'zod';
 import { Request, Response, NextFunction } from 'express';
 import { ValidationError } from '@ecommerce/common';
 
-export const validate = (schema: ZodSchema) => {
-  return (req: Request, res: Response, next: NextFunction) => {
-    try {
-      schema.parse({ body: req.body });
-      next();
-    } catch (error) {
-      if (error instanceof z.ZodError) {
-        const errors = error.errors.map((err) => ({
-          field: err.path.join('.'),
-          message: err.message,
-        }));
-        next(new ValidationError('Validation failed', { errors }));
-      } else {
-        next(error);
-      }
+/**
+ * Schemas wrap their part of the request, e.g. `z.object({ body: ... })`.
+ * The parsed value replaces the original, so fields the schema does not name
+ * never reach a controller.
+ */
+const validatePart =
+  (part: 'body' | 'params' | 'query') =>
+  (schema: ZodSchema) =>
+  (req: Request, _res: Response, next: NextFunction) => {
+    const result = schema.safeParse({ [part]: req[part] });
+    if (!result.success) {
+      const errors = result.error.errors.map((err) => ({
+        field: err.path.join('.'),
+        message: err.message,
+      }));
+      return next(new ValidationError('Validation failed', { errors }));
     }
+    req[part] = result.data[part];
+    return next();
   };
-};
 
-export const validateParams = (schema: ZodSchema) => {
-  return (req: Request, res: Response, next: NextFunction) => {
-    try {
-      schema.parse({ params: req.params });
-      next();
-    } catch (error) {
-      if (error instanceof z.ZodError) {
-        const errors = error.errors.map((err) => ({
-          field: err.path.join('.'),
-          message: err.message,
-        }));
-        next(new ValidationError('Validation failed', { errors }));
-      } else {
-        next(error);
-      }
-    }
-  };
-};
-
-export const validateQuery = (schema: ZodSchema) => {
-  return (req: Request, res: Response, next: NextFunction) => {
-    try {
-      schema.parse({ query: req.query });
-      next();
-    } catch (error) {
-      if (error instanceof z.ZodError) {
-        const errors = error.errors.map((err) => ({
-          field: err.path.join('.'),
-          message: err.message,
-        }));
-        next(new ValidationError('Validation failed', { errors }));
-      } else {
-        next(error);
-      }
-    }
-  };
-};
+export const validate = validatePart('body');
+export const validateParams = validatePart('params');
+export const validateQuery = validatePart('query');

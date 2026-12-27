@@ -37,6 +37,14 @@ export class ProfileRepository {
     });
   }
 
+  async getOrCreate(userId: string) {
+    return prisma.profile.upsert({
+      where: { userId },
+      create: { userId },
+      update: {},
+    });
+  }
+
   async create(data: CreateProfileData) {
     return prisma.profile.create({
       data: {

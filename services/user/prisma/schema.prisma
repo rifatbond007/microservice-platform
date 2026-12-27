@@ -1,6 +1,6 @@
 generator client {
   provider = "prisma-client-js"
-  output   = "../node_modules/.prisma/user"
+  output   = "../node_modules/@prisma/user"
 }
 
 datasource db {
@@ -88,11 +88,12 @@ model Review {
   productId          String          @map("product_id") @db.Uuid
   orderId            String?         @map("order_id") @db.Uuid
   rating             Int
-  title              String          @map("title") @db.VarChar(255)
+  authorName         String          @default("Customer") @map("author_name") @db.VarChar(120)
+  title              String          @default("") @map("title") @db.VarChar(255)
   content            String          @map("content")
   images             Json            @default("[]") @map("images")
   isVerifiedPurchase Boolean         @default(false) @map("is_verified_purchase")
-  isApproved         Boolean         @default(false) @map("is_approved")
+  isApproved         Boolean         @default(true) @map("is_approved")
   helpfulCount       Int             @default(0) @map("helpful_count")
   createdAt          DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)

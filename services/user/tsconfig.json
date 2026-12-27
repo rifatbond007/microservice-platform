@@ -30,7 +30,7 @@
         "./*"
       ],
       "@prisma/user": [
-        "../node_modules/.prisma/user"
+        "../node_modules/@prisma/user"
       ]
     }
   },

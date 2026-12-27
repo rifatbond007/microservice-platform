@@ -20,12 +20,26 @@ export const wishlistIdSchema = z.object({
   }),
 });
 
+// Unnamed params are dropped by validateParams, so this route needs its own.
+export const wishlistItemParamsSchema = z.object({
+  params: z.object({
+    id: z.string().uuid(),
+    productId: z.string().uuid(),
+  }),
+});
+
+export const wishlistItemQuerySchema = z.object({
+  query: z.object({
+    variantId: z.string().uuid().optional(),
+  }),
+});
+
 export const addWishlistItemSchema = z.object({
   body: z.object({
     productId: z.string().uuid(),
     variantId: z.string().uuid().optional(),
     notes: z.string().optional(),
-    priority: z.number().optional(),
+    priority: z.number().int().min(0).max(1000).optional(),
   }),
 });
 

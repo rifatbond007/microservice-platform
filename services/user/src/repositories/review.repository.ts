@@ -2,6 +2,7 @@ import prisma from './prisma.client';
 
 export interface CreateReviewData {
   userId: string;
+  authorName: string;
   productId: string;
   orderId?: string;
   rating: number;
@@ -16,7 +17,6 @@ export interface UpdateReviewData {
   title?: string;
   content?: string;
   images?: string[];
-  isApproved?: boolean;
 }
 
 export class ReviewRepository {
@@ -57,9 +57,9 @@ export class ReviewRepository {
     });
   }
 
-  async findByOrderId(orderId: string) {
-    return prisma.review.findMany({
-      where: { orderId },
+  async findByUserAndProduct(userId: string, productId: string) {
+    return prisma.review.findFirst({
+      where: { userId, productId },
     });
   }
 
@@ -67,6 +67,7 @@ export class ReviewRepository {
     return prisma.review.create({
       data: {
         userId: data.userId,
+        authorName: data.authorName,
         productId: data.productId,
         orderId: data.orderId,
         rating: data.rating,
@@ -74,6 +75,7 @@ export class ReviewRepository {
         content: data.content,
         images: data.images || [],
         isVerifiedPurchase: data.isVerifiedPurchase || false,
+        isApproved: true,
       },
       include: {
         helpfulVotes: true,
@@ -147,7 +149,7 @@ export class ReviewRepository {
     });
 
     return {
-      averageRating: result._avg.rating || 0,
+      averageRating: Math.round((result._avg.rating || 0) * 100) / 100,
       reviewCount: result._count.rating || 0,
     };
   }

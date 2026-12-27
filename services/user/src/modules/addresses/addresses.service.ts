@@ -72,7 +72,21 @@ export class AddressesService {
       throw new NotFoundError('Address');
     }
 
-    const address = await addressRepository.update(id, userId, input);
+    const address = await addressRepository.update(id, userId, existing.type, {
+      type: input.type,
+      isDefault: input.isDefault,
+      firstName: input.firstName,
+      lastName: input.lastName,
+      company: input.company,
+      addressLine1: input.addressLine1,
+      addressLine2: input.addressLine2,
+      city: input.city,
+      state: input.state,
+      postalCode: input.postalCode,
+      country: input.country,
+      phone: input.phone,
+      deliveryInstructions: input.deliveryInstructions,
+    });
 
     logger.info('Address updated', { userId, addressId: id });
 
@@ -91,14 +105,14 @@ export class AddressesService {
     logger.info('Address deleted', { userId, addressId: id });
   }
 
-  async setDefaultAddress(id: string, userId: string, type: string): Promise<AddressResponse> {
+  async setDefaultAddress(id: string, userId: string): Promise<AddressResponse> {
     const existing = await addressRepository.findById(id);
 
     if (!existing || existing.userId !== userId) {
       throw new NotFoundError('Address');
     }
 
-    const address = await addressRepository.setDefault(id, userId, type);
+    const address = await addressRepository.setDefault(id, userId, existing.type);
 
     logger.info('Address set as default', { userId, addressId: id });
 

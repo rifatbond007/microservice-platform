@@ -27,7 +27,6 @@ export const createApp = (): Express => {
       },
     })
   );
-  app.use(express.urlencoded({ extended: true }));
 
   // /live = process-up only (LB restart decisions).
   // /ready = deep check; pings Postgres, returns 503 on failure (LB routing).

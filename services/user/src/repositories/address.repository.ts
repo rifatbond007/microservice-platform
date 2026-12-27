@@ -82,17 +82,15 @@ export class AddressRepository {
     });
   }
 
-  async update(id: string, userId: string, data: UpdateAddressData) {
-    if (data.isDefault) {
-      await prisma.address.updateMany({
-        where: { userId, type: data.type || 'shipping' },
-        data: { isDefault: false },
-      });
-    }
-
-    return prisma.address.update({
-      where: { id },
-      data,
+  async update(id: string, userId: string, currentType: string, data: UpdateAddressData) {
+    return prisma.$transaction(async (tx) => {
+      if (data.isDefault) {
+        await tx.address.updateMany({
+          where: { userId, type: data.type || currentType, id: { not: id } },
+          data: { isDefault: false },
+        });
+      }
+      return tx.address.update({ where: { id }, data });
     });
   }
 
@@ -103,15 +101,14 @@ export class AddressRepository {
   }
 
   async setDefault(id: string, userId: string, type: string) {
-    await prisma.address.updateMany({
-      where: { userId, type },
-      data: { isDefault: false },
-    });
-
-    return prisma.address.update({
-      where: { id },
-      data: { isDefault: true },
-    });
+    const [, address] = await prisma.$transaction([
+      prisma.address.updateMany({
+        where: { userId, type, id: { not: id } },
+        data: { isDefault: false },
+      }),
+      prisma.address.update({ where: { id }, data: { isDefault: true } }),
+    ]);
+    return address;
   }
 }
 
