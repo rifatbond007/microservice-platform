@@ -115,11 +115,22 @@ describe('refresh tokens', () => {
 describe('promoteAdmin', () => {
   it('promotes a registered account and fails for a missing one', async () => {
     const { promoteAdmin } = await import('../src/scripts/promote-admin');
-    users.findByEmail.mockResolvedValueOnce(row(USER, 'user')).mockResolvedValueOnce(null);
+    users.findByEmail.mockResolvedValueOnce(row(USER, 'user', { isVerified: true })).mockResolvedValueOnce(null);
     await promoteAdmin(' Admin@X.test');
     expect(users.findByEmail).toHaveBeenCalledWith('admin@x.test');
     expect(users.update).toHaveBeenCalledWith(USER, expect.objectContaining({ role: 'admin' }));
     await expect(promoteAdmin('admin@x.test')).rejects.toThrow('No account');
+    expect(sessions.deleteByUserId).toHaveBeenCalledWith(USER);
     await expect(promoteAdmin('')).rejects.toThrow('not set');
+  });
+
+  it('refuses an unverified account unless told it is ours', async () => {
+    const { promoteAdmin } = await import('../src/scripts/promote-admin');
+    users.update.mockClear();
+    users.findByEmail.mockResolvedValue(row(USER, 'user', { isVerified: false }));
+    await expect(promoteAdmin('admin@x.test')).rejects.toThrow('not verified');
+    expect(users.update).not.toHaveBeenCalled();
+    await promoteAdmin('admin@x.test', true);
+    expect(users.update).toHaveBeenCalledWith(USER, expect.objectContaining({ role: 'admin' }));
   });
 });

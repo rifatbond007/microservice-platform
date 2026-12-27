@@ -114,7 +114,7 @@ describe('AuthService', () => {
       });
 
       expect(result).toHaveProperty('user');
-      expect(result).toHaveProperty('tokens');
+      expect(result.tokens).toBeUndefined(); // not until the email is verified
       expect(mockCreate).toHaveBeenCalled();
     });
 
@@ -276,6 +276,7 @@ describe('AuthService', () => {
         id: 'user-id',
         email: 'test@example.com',
         isActive: true,
+        isVerified: true,
         role: 'user',
       });
 
@@ -295,10 +296,17 @@ describe('AuthService', () => {
       ).rejects.toThrow('Invalid or expired refresh token');
     });
 
+    it('does not renew a session for an unverified email', async () => {
+      const { authService } = await import('../src/modules/auth/auth.service');
+      mockSessionConsume.mockResolvedValue(true);
+      mockFindById.mockResolvedValue({ id: 'user-id', email: 'test@example.com', isActive: true, isVerified: false });
+      await expect(authService.refreshToken('t')).rejects.toThrow('verify your email');
+    });
+
     it('accepts a refresh token only once', async () => {
       const { authService } = await import('../src/modules/auth/auth.service');
       mockSessionConsume.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-      mockFindById.mockResolvedValue({ id: 'user-id', email: 'test@example.com', isActive: true, role: 'user' });
+      mockFindById.mockResolvedValue({ id: 'user-id', email: 'test@example.com', isActive: true, isVerified: true, role: 'user' });
 
       const results = await Promise.allSettled([
         authService.refreshToken('same-token'),

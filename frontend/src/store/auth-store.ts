@@ -21,6 +21,7 @@ interface AuthState {
   isAuthenticated: boolean;
   isLoading: boolean;
   login: (email: string, password: string) => Promise<void>;
+  /** Resolves to false when the email must be verified before signing in. */
   register: (data: {
     email: string;
     password: string;
@@ -28,7 +29,7 @@ interface AuthState {
     firstName: string;
     lastName: string;
     phone?: string;
-  }) => Promise<void>;
+  }) => Promise<boolean>;
   logout: () => Promise<void>;
   checkAuth: () => Promise<void>;
   setUser: (user: User | null) => void;
@@ -66,6 +67,10 @@ export const useAuthStore = create<AuthState>()(
         set({ isLoading: true });
         try {
           const { data: response } = await authApi.register(data);
+          if (!response.tokens) {
+            set({ isLoading: false });
+            return false;
+          }
           localStorage.setItem('token', response.tokens.accessToken);
           localStorage.setItem('refreshToken', response.tokens.refreshToken);
           set({
@@ -75,6 +80,7 @@ export const useAuthStore = create<AuthState>()(
             isAuthenticated: true,
             isLoading: false,
           });
+          return true;
         } catch (error) {
           set({ isLoading: false });
           throw error;

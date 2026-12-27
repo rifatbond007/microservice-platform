@@ -15,7 +15,7 @@ export interface UpdateUserData {
   firstName?: string;
   lastName?: string;
   phone?: string;
-  avatarUrl?: string;
+  avatarUrl?: string | null;
   role?: string;
   sellerStatus?: 'NONE' | 'PENDING' | 'APPROVED' | 'REJECTED';
   isActive?: boolean;

@@ -9,6 +9,7 @@ export const updateProfileSchema = z.object({
     .url()
     .max(500)
     .regex(/^https?:\/\//i, 'Avatar URL must use http or https')
+    .nullable()
     .optional(),
 });
 

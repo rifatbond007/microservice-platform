@@ -16,8 +16,15 @@ body=$(jq -n --arg e "$ADMIN_EMAIL" --arg p "$ADMIN_PASSWORD" --arg u "admin$(da
 code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE_URL/api/v1/auth/register" \
   -H 'Content-Type: application/json' -d "$body")
 case "$code" in
-  201) echo "registered $ADMIN_EMAIL" ;;
-  409) echo "$ADMIN_EMAIL already exists" ;;
+  # Registered here with our own password, so it is safe to promote unverified.
+  201) echo "registered $ADMIN_EMAIL"; export ALLOW_UNVERIFIED=true ;;
+  409)
+    # Someone else may have claimed the address: prove the password is ours.
+    login=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE_URL/api/v1/auth/login" \
+      -H 'Content-Type: application/json' \
+      -d "$(jq -n --arg e "$ADMIN_EMAIL" --arg p "$ADMIN_PASSWORD" '{email:$e, password:$p}')")
+    [ "$login" = 200 ] || { echo "$ADMIN_EMAIL exists but could not sign in with ADMIN_PASSWORD (HTTP $login); not promoting it" >&2; exit 1; }
+    echo "$ADMIN_EMAIL already exists" ;;
   *) echo "register failed: HTTP $code" >&2; exit 1 ;;
 esac
 

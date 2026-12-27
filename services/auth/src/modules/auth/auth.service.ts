@@ -30,6 +30,7 @@ import type {
   RegisterInput,
   LoginInput,
   AuthResponse,
+  RegisterResponse,
   UserResponse,
   AuthTokens,
 } from './auth.types';
@@ -38,7 +39,7 @@ const VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
 const normalizeEmail = (email: string) => email.trim().toLowerCase();
 
 export class AuthService {
-  async register(input: RegisterInput, ipAddress?: string, userAgent?: string): Promise<AuthResponse> {
+  async register(input: RegisterInput, ipAddress?: string, userAgent?: string): Promise<RegisterResponse> {
     const { password, username, firstName, lastName, phone } = input;
     const email = normalizeEmail(input.email);
 
@@ -119,7 +120,11 @@ export class AuthService {
       logger.error('Failed to update user after creation', { error, userId: user.id });
     }
 
-    const tokens = await this.generateTokens(user.id, user.email, role, ipAddress, userAgent);
+    // A session before verification would let anyone act under someone
+    // else's address.
+    const tokens = user.isVerified
+      ? await this.generateTokens(user.id, user.email, role, ipAddress, userAgent)
+      : undefined;
 
     logger.info('User registered', { userId: user.id, email: user.email, role });
 
@@ -230,6 +235,10 @@ export class AuthService {
 
     if (!user || !user.isActive) {
       throw new UnauthorizedError('User not found or inactive');
+    }
+
+    if (!user.isVerified && config.nodeEnv !== 'development') {
+      throw new UnauthorizedError('Please verify your email before logging in');
     }
 
     return this.generateTokens(user.id, user.email, user.role || 'user', ipAddress, userAgent);
