@@ -9,7 +9,7 @@ const productCall = <T = unknown>(
   caller: Caller,
   method: string,
   path = '',
-  extra: { query?: ProductQueryInput; body?: unknown } = {}
+  extra: { query?: ProductQueryInput; body?: unknown; internal?: boolean } = {}
 ) =>
   callService<T>({
     baseURL: config.productService.url,
@@ -22,7 +22,8 @@ const productCall = <T = unknown>(
 /** The catalogue belongs to the product service; this only forwards. */
 export class ProductsService {
   findAll(caller: Caller, query: ProductQueryInput) {
-    return productCall(caller, 'GET', '', { query });
+    // Marked internal so inactive products are listed too.
+    return productCall(caller, 'GET', '', { query, internal: true });
   }
 
   findById(caller: Caller, id: string) {
