@@ -1,5 +1,5 @@
 import { reviewRepository } from '../../repositories';
-import { ConflictError, NotFoundError, ForbiddenError } from '@ecommerce/common';
+import { ConflictError, NotFoundError } from '@ecommerce/common';
 import { config } from '../../config';
 import { logger } from '../../lib/logger';
 import { callService } from '../../lib/service-client';
@@ -23,8 +23,11 @@ export interface ReviewResponse {
   updatedAt: Date;
 }
 
+/** What visitors see: nothing that links a review to an account or order. */
+export type PublicReviewResponse = Omit<ReviewResponse, 'userId' | 'orderId'>;
+
 export interface PaginatedReviewsResponse {
-  reviews: ReviewResponse[];
+  reviews: PublicReviewResponse[];
   pagination: { page: number; limit: number; total: number; totalPages: number };
   averageRating: number;
   totalReviews: number;
@@ -52,7 +55,10 @@ export class ReviewsService {
     ]);
 
     return {
-      reviews: result.reviews.map(this.formatReviewResponse),
+      reviews: result.reviews.map((review) => {
+        const { userId: _userId, orderId: _orderId, ...visible } = this.formatReviewResponse(review);
+        return visible;
+      }),
       pagination: { page, limit, total: result.total, totalPages: Math.ceil(result.total / limit) },
       averageRating: rating.averageRating,
       totalReviews: rating.reviewCount,
@@ -105,12 +111,8 @@ export class ReviewsService {
   async updateReview(id: string, userId: string, input: UpdateReviewInput): Promise<ReviewResponse> {
     const existing = await reviewRepository.findById(id);
 
-    if (!existing) {
+    if (!existing || existing.userId !== userId) {
       throw new NotFoundError('Review');
-    }
-
-    if (existing.userId !== userId) {
-      throw new ForbiddenError('You can only update your own reviews');
     }
 
     const review = await reviewRepository.update(id, {
@@ -129,12 +131,8 @@ export class ReviewsService {
   async deleteReview(id: string, userId: string): Promise<void> {
     const existing = await reviewRepository.findById(id);
 
-    if (!existing) {
+    if (!existing || existing.userId !== userId) {
       throw new NotFoundError('Review');
-    }
-
-    if (existing.userId !== userId) {
-      throw new ForbiddenError('You can only delete your own reviews');
     }
 
     await reviewRepository.delete(id);
